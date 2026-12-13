@@ -40,7 +40,7 @@ class Look:
     focus: float = 12.0  # metres from the lens to what is sharp when nothing is lit: the middle of the field
     follow: float = 2.5  # seconds the focus takes to move to where the light is (0: it stays put)
     reach: float = 2.5  # metres the focus may move either way
-    swell: float = 0.006  # the slope of the water's own slow waves
+    swell: float = 0.011  # the slope of the water's own slow waves
     ripple: float = 0.1  # the slope of the ring a key struck as hard as can be sends over the water
     night: float = 0.0015  # the night sky's light at the horizon
     bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs

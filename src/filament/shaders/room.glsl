@@ -58,13 +58,32 @@ float arc(float x) {
 // The night sky along `rd`: a little cold light low down, none overhead.
 vec3 sky(vec3 rd) { return night * vec3(0.3, 0.5, 1.0) * exp(-7.0 * max(rd.y, 0.0)); }
 
+// A unit-ish direction for each point of a grid.
+vec2 turned(vec2 p) {
+    return 2.0 * fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453) - 1.0;
+}
+
+// The slope of smooth noise at `p` (gradient noise, differentiated exactly): each part within about -1 to 1.
+vec2 lean(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    vec2 ga = turned(i), gb = turned(i + vec2(1.0, 0.0)), gc = turned(i + vec2(0.0, 1.0)), gd = turned(i + vec2(1.0, 1.0));
+    float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0)), vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
+    float bend = va - vb - vc + vd;
+    return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * bend + vec2(vb, vc) - va);
+}
+
+const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);   // a turn of 37 degrees
+
 // The water's slope at `p`: its own slow waves, and the rings spreading from each struck bulb.
 // `fine` fades it out where a pixel covers more than a wave.
 vec2 slope(vec2 p, float fine) {
-    vec2 s = swell * (vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 7.0 + clock * 1.1)
-        + vec2(-0.5, 0.87) * cos(dot(p, vec2(-0.5, 0.87)) * 11.3 - clock * 1.5)
-        + vec2(0.97, -0.26) * cos(dot(p, vec2(0.97, -0.26)) * 17.0 + clock * 2.0)
-        + vec2(0.2, 0.98) * 1.6 * cos(dot(p, vec2(0.2, 0.98)) * 3.7 + clock * 0.7));
+    // Three sizes of wave, each turned and drifting its own way, so nothing lines up or repeats.
+    vec2 s = swell * (1.3 * min(4.0 * fine, 1.0) * lean(p * 1.1 + clock * vec2(0.06, 0.035))
+        + min(2.0 * fine, 1.0) * (lean(TURN * p * 2.3 + clock * vec2(-0.09, 0.06)) * TURN)
+        + 0.7 * fine * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.05, -0.13))));
+    vec2 rings = vec2(0.0);
     float k = 2.0 * PI / WAVE_LENGTH;
     for (int i = 0; i < dropped; i++) {
         vec2 d = p - drops[i].xy;
@@ -73,9 +92,9 @@ vec2 slope(vec2 p, float fine) {
         float u = (r - WAVE_SPEED * age) / (0.18 + 0.12 * age);       // the ring is a few crests wide, and widens
         if (abs(u) > 2.5) continue;
         float ring = drops[i].w * exp(-u * u) / sqrt(1.0 + 3.0 * r);
-        s += d / r * (ring * cos(k * (r - WAVE_SPEED * age)));
+        rings += d / r * (ring * cos(k * (r - WAVE_SPEED * age)));
     }
-    return s * fine;
+    return s + rings * fine;
 }
 
 // The radius the lens blurs a point to, `dist` metres away.
