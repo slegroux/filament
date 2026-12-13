@@ -32,6 +32,9 @@ RING_BASS, RING_TREBLE = 10.0, 2.0  # seconds a ringing note's level takes to fa
 DAMP = 0.35  # seconds, the same once the note is damped: the light it leaves behind
 PREHEAT = 0.08  # the level a bulb rests at when the resting glow is on: the filament a dull red point
 REST = 0.0  # the level a bulb rests at unless told otherwise: an unplayed bulb is out
+RESONANCE = 0.5  # with resonance on: the share of a struck note's level that its octaves take up
+# The strings a struck one sets off, in keys from it, and how much of that share each takes.
+PARTIALS = ((12, 1.0), (-12, 1.0), (19, 0.75), (-19, 0.75), (24, 0.7), (-24, 0.7), (7, 0.5), (-7, 0.5))
 OUT = 0.01  # a fading note below this level is out: a dimmer is sent 0, not an endless tail
 WARM, COOL = (
     0.035,
@@ -67,6 +70,9 @@ class Bulbs:
 
     def __init__(self, preheat: float = REST) -> None:
         self.preheat = preheat
+        self.resonance = (
+            0.0  # RESONANCE turns it on: a struck note sets off the free strings that share its partials
+        )
         self.level = np.full(COUNT, float(preheat))
         self.heat = self.level.copy()
         self.down = np.zeros(COUNT, dtype=bool)
@@ -83,6 +89,13 @@ class Bulbs:
         self._note[i] = max(self._note[i], strike(velocity))
         self.level[i] = max(self.level[i], self._note[i])
         self.down[i] = self.ringing[i] = True
+        for step, share in PARTIALS if self.resonance > 0 else ():
+            j = i + step
+            # A string is free to sound when its key is held or the pedal lifts every damper.
+            if 0 <= j < COUNT and (self.pedal or self.down[j]):
+                self._note[j] = max(self._note[j], self.resonance * share * strike(velocity))
+                self.level[j] = max(self.level[j], self._note[j])
+                self.ringing[j] = True
 
     def note_off(self, note: int) -> None:
         """A key comes up: its note is damped, unless the pedal holds it."""

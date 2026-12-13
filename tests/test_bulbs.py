@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from filament.bulbs import CAMERA_BACK, COUNT, HIGH, LOW, PREHEAT, Bulbs, scatter, strike
+from filament.bulbs import CAMERA_BACK, COUNT, HIGH, LOW, PREHEAT, RESONANCE, Bulbs, scatter, strike
 from filament.demo import Player
 
 MIDDLE_C = 60
@@ -142,3 +142,21 @@ def test_a_bulb_is_out_at_rest_and_a_damped_note_goes_fully_out():
     for _ in range(300):
         bulbs.step(1 / 60)
     assert np.all(bulbs.level == 0.0) and bulbs.heat[MIDDLE_C - LOW] < 0.01
+
+
+def test_with_resonance_a_struck_note_sets_off_its_free_octaves_until_the_pedal_lifts():
+    bulbs = Bulbs()
+    bulbs.resonance = RESONANCE
+    bulbs.note_on(MIDDLE_C, 1.0)
+    i = MIDDLE_C - LOW
+    assert bulbs.level[i + 12] == 0.0  # no pedal, no held key: its dampers are down
+    bulbs.sustain(True)
+    bulbs.note_on(MIDDLE_C, 1.0)
+    assert bulbs.level[i] == 1.0
+    assert bulbs.level[i + 12] == bulbs.level[i - 12] == pytest.approx(RESONANCE)
+    assert 0.0 < bulbs.level[i + 7] < bulbs.level[i + 19] < RESONANCE
+    assert bulbs.level[i + 1] == 0.0
+    bulbs.sustain(False)
+    for _ in range(300):
+        bulbs.step(1 / 60)
+    assert bulbs.level[i + 12] == 0.0 and bulbs.level[i] > 0.3  # the held key rings on alone

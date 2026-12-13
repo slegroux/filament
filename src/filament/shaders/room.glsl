@@ -34,6 +34,9 @@ uniform float bokeh;           // metres of blur a thing gets when it is a whole
 uniform float clock;           // seconds: the mist drifts and the water moves
 uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, seconds since, and its slope now
 uniform int dropped;           // how many ripples are still spreading: the first `dropped` of the list
+uniform vec4 motes[96];        // dust: x, y, z of each mote near the brightest bulbs; w is unused
+uniform vec3 mote_light[96];   // the light each one catches from its bulb
+uniform int moted;             // how many there are
 uniform float swell;           // the slope of the water's own slow waves
 uniform float night;           // the night sky's light at the horizon
 
@@ -165,6 +168,23 @@ vec3 embers(vec3 ro, vec3 rd, float far) {
     return seen;
 }
 
+// Dust in the air near the brightest bulbs: each mote a speck in its bulb's light. One out of
+// focus spreads so thin that it is not seen.
+vec3 dust(vec3 ro, vec3 rd, float far, float pixel) {
+    vec3 seen = vec3(0.0);
+    for (int i = 0; i < moted; i++) {
+        vec3 d = motes[i].xyz - ro;
+        float b = dot(d, rd);
+        if (b <= 0.0 || b >= far) continue;
+        float c = blur(b), small = 0.8 * pixel * b;
+        float r2 = small * small + c * c;
+        float h2 = dot(d, d) - b * b;
+        if (h2 >= r2) continue;
+        seen += mote_light[i] * disc(h2, r2);
+    }
+    return seen;
+}
+
 // The stands: a brass socket under each glass, then a thin rod down to the floor, lit from above
 // by their own bulb. Returns their colour, and in a how much of the pixel they cover.
 vec4 stands(vec3 ro, vec3 rd, float far, float pixel) {
@@ -226,6 +246,6 @@ vec4 shade(Material m) {
     float wisp = 0.62 + 0.76 * (0.65 * cloud(q) + 0.35 * cloud(2.7 * q + 5.0));
 
     vec3 unused;
-    colour += gather(eye, rd, t, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused) + embers(eye, rd, t);
+    colour += gather(eye, rd, t, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused) + embers(eye, rd, t) + dust(eye, rd, t, pixel);
     return vec4(colour, 1.0);
 }

@@ -27,6 +27,9 @@ FRAME = 16 / 9  # a narrower frame widens its view to keep the whole field acros
 EYE_HEIGHT = 3.2  # metres: the camera looks down on the field
 LOOK_AT = (0.0, 0.9, -2.5)  # aimed so the field fills the frame, with room above it for the halos
 DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
+MOTES = 96  # the most motes of dust drawn
+MOTES_EACH = 3  # round each of the brightest bulbs
+MOTE = 1e-4  # square metres: how much of its bulb's light a mote sends on
 RIPPLES = 24  # the most ripples the water carries at once
 RIPPLE_FADE = 2.5  # seconds a ripple takes to fall to a third
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
@@ -42,6 +45,7 @@ class Look:
     reach: float = 2.5  # metres the focus may move either way
     swell: float = 0.011  # the slope of the water's own slow waves
     ripple: float = 0.1  # the slope of the ring a key struck as hard as can be sends over the water
+    motes: float = 1.0  # how brightly the dust near a bulb catches its light (0: no dust)
     night: float = 0.0015  # the night sky's light at the horizon
     bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs
     bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
@@ -101,6 +105,12 @@ class Scene:
         # No two bulbs are quite alike: each gives up to an eighth more or less light.
         self.gain = np.random.default_rng(11).uniform(0.875, 1.125, len(layout.x))
         self.focus = self.look.focus
+        # Each bulb's motes wander round it, every one on a slow path of its own.
+        dust = np.random.default_rng(13)
+        shape = (len(layout.x), MOTES_EACH, 3)
+        self.mote_phase = dust.uniform(0.0, 2 * math.pi, shape)
+        self.mote_rate = dust.uniform(0.1, 0.35, shape)
+        self.mote_reach = dust.uniform(0.12, 0.5, shape) * (1.0, 0.6, 1.0)
         self.rendered: float | None = None  # the time of the last render
         self.resize(width, height)
 
@@ -129,7 +139,8 @@ class Scene:
         order = np.argsort(-light[:, 0], kind="stable")
         glow = light * np.clip((light[:, :1] - DIM) / (3 * DIM), 0.0, 1.0)
         room["bulbs"], room["core"], room["glow"] = self.places[order], light[order], glow[order]
-        room["lit"] = int((light[:, 0] > DIM).sum())
+        lit = int((light[:, 0] > DIM).sum())
+        room["lit"] = lit
         room["room"] = glow.sum(axis=0) * look.bounce
         room["eye"], room["look"] = eye, look_at
         room["zoom"] = min(1.0, aspect / FRAME) / math.tan(math.radians(FIELD_OF_VIEW) / 2)
@@ -155,6 +166,16 @@ class Scene:
             )
         room["drops"], room["dropped"] = rings, min(len(drops), RIPPLES)
         room["swell"], room["night"] = look.swell, look.night
+        motes, caught = np.zeros((MOTES, 4)), np.zeros((MOTES, 3))
+        top = order[: min(lit, MOTES // MOTES_EACH)] if look.motes > 0 else order[:0]
+        if top.size:
+            off = self.mote_reach[top] * np.sin(time * self.mote_rate[top] + self.mote_phase[top])
+            at = self.places[top, None, :3] + off
+            at[..., 1] = np.maximum(at[..., 1], 0.03)  # not under the water
+            near = (off**2).sum(axis=2, keepdims=True) + 0.02
+            motes[: top.size * MOTES_EACH, :3] = at.reshape(-1, 3)
+            caught[: top.size * MOTES_EACH] = (glow[top, None, :] * (look.motes * MOTE / near)).reshape(-1, 3)
+        room["motes"], room["mote_light"], room["moted"] = motes, caught, top.size * MOTES_EACH
         with self.frame:
             kiln.clear(0, 0, 0, 255)
             with room:

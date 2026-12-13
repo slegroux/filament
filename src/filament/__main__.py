@@ -27,7 +27,7 @@ import kiln
 import kiln.testing
 import numpy as np
 
-from .bulbs import LOW, PREHEAT, REST, Bulbs, scatter
+from .bulbs import LOW, PREHEAT, RESONANCE, REST, Bulbs, scatter
 from .demo import Player
 from .midifile import FilePlayer
 from .scene import RIPPLES, Scene
@@ -177,6 +177,10 @@ class Filament(kiln.App):
             kiln.window.fullscreen = not kiln.window.fullscreen
         elif letter == "m":
             self.scattered = not self.scattered
+        elif letter == "r":  # the strings a struck note sets off glow too
+            self.bulbs.resonance = 0.0 if self.bulbs.resonance > 0 else RESONANCE
+        elif letter == "d":  # the dust
+            self.scene.look.motes = 0.0 if self.scene.look.motes > 0 else 1.0
         elif letter == "p":
             self.bulbs.preheat = 0.0 if self.bulbs.preheat > 0 else self.rest
         elif letter == " ":
@@ -228,6 +232,11 @@ def main(argv: list[str] | None = None) -> None:
         default=REST,
         metavar="LEVEL",
         help=f"the level a bulb rests at, 0 to 1 (default {REST:g}: out; {PREHEAT} is a dull red point, as p gives in the window)",
+    )
+    parser.add_argument(
+        "--resonance",
+        action="store_true",
+        help="a struck note also lights, dimly, the octaves and fifths the pedal or a held key leaves free (r in the window)",
     )
     parser.add_argument("--seed", type=int, default=7, help="which scatter of the bulbs (default 7)")
     parser.add_argument("--fullscreen", action="store_true")
@@ -299,6 +308,7 @@ def main(argv: list[str] | None = None) -> None:
         seed=args.seed,
         at=args.at,
     )
+    app.bulbs.resonance = RESONANCE if args.resonance else 0.0
     kiln.run(app, *args.size, title="filament", fullscreen=args.fullscreen, background=0)
 
 
