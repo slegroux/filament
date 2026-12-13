@@ -31,7 +31,7 @@ MOTES = 96  # the most motes of dust drawn
 MOTES_EACH = 3  # round each of the brightest bulbs
 MOTE = 1e-4  # square metres: how much of its bulb's light a mote sends on
 RIPPLES = 24  # the most ripples the water carries at once
-RIPPLE_FADE = 2.5  # seconds a ripple takes to fall to a third
+RIPPLE_FADE = 2.0  # seconds a ripple takes to fall to a third
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
 
 

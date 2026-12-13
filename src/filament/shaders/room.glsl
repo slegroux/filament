@@ -12,9 +12,8 @@ const float CORE = 0.017;      // the radius of the glow round the filament, ins
 const float ROD = 0.012;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
-const float REACH = 80.0;      // metres: past this the water is the horizon
-const float WAVE_SPEED = 0.6;  // metres a second a ripple's ring travels
-const float WAVE_LENGTH = 0.25; // metres from one of its crests to the next
+const float FAR = 4.0e4;       // metres: as far as a ray is followed; the water runs to the horizon
+const float WAVE_SPEED = 0.7;  // metres a second a ripple's ring travels
 const float MIST = 0.6;        // metres up the mist over the water thins to a third
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
 const float GLOSS = 0.025;     // the blur of the water's finest wavelets: metres per metre a reflection has travelled
@@ -79,25 +78,28 @@ vec2 lean(vec2 p) {
 
 const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);   // a turn of 37 degrees
 
-// The water's slope at `p`: its own slow waves, and the rings spreading from each struck bulb.
-// `fine` fades it out where a pixel covers more than a wave.
-vec2 slope(vec2 p, float fine) {
+// How much of a wave `size` metres long is drawn where a metre of water covers `grain` pixels along
+// the view: all of it at four pixels to the wave, none where it could only flicker.
+float fade(float size, float grain) { return clamp(0.25 * size * grain, 0.0, 1.0); }
+
+// The water's slope at `p`: its own slow waves, and the ring spreading from each struck bulb.
+vec2 slope(vec2 p, float grain) {
     // Three sizes of wave, each turned and drifting its own way, so nothing lines up or repeats.
-    vec2 s = swell * (1.3 * min(4.0 * fine, 1.0) * lean(p * 1.1 + clock * vec2(0.06, 0.035))
-        + min(2.0 * fine, 1.0) * (lean(TURN * p * 2.3 + clock * vec2(-0.09, 0.06)) * TURN)
-        + 0.7 * fine * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.05, -0.13))));
-    vec2 rings = vec2(0.0);
-    float k = 2.0 * PI / WAVE_LENGTH;
+    vec2 s = swell * (1.3 * fade(0.9, grain) * lean(p * 1.1 + clock * vec2(0.06, 0.035))
+        + fade(0.43, grain) * (lean(TURN * p * 2.3 + clock * vec2(-0.09, 0.06)) * TURN)
+        + 0.7 * fade(0.21, grain) * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.05, -0.13))));
     for (int i = 0; i < dropped; i++) {
         vec2 d = p - drops[i].xy;
         float r = length(d) + 1e-4;
         float age = drops[i].z;
-        float u = (r - WAVE_SPEED * age) / (0.18 + 0.12 * age);       // the ring is a few crests wide, and widens
-        if (abs(u) > 2.5) continue;
-        float ring = drops[i].w * exp(-u * u) / sqrt(1.0 + 3.0 * r);
-        rings += d / r * (ring * cos(k * (r - WAVE_SPEED * age)));
+        // A ring is one swell and its trough, wider the further it has gone, and no two bulbs' are
+        // the same width: many rings at once must not add up to even stripes.
+        float wide = (0.22 + 0.1 * age) * (0.8 + 0.45 * fract(sin(dot(drops[i].xy, vec2(12.9898, 78.233))) * 43758.5453));
+        float x = (r - WAVE_SPEED * age) / wide;
+        if (abs(x) > 2.2) continue;
+        s += d / r * (drops[i].w * fade(2.0 * wide, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + 2.0 * r));
     }
-    return s + rings * fine;
+    return s;
 }
 
 // The radius the lens blurs a point to, `dist` metres away.
@@ -218,22 +220,22 @@ vec4 shade(Material m) {
     float pixel = 2.0 / (zoom * m.resolution.y);              // a pixel's width, a metre away
 
     // The water, or past it the sky.
-    bool on_floor = rd.y < 0.0 && -eye.y / rd.y < REACH;
-    float t = on_floor ? -eye.y / rd.y : REACH;
+    bool on_floor = rd.y < -1e-5;
+    float t = on_floor ? min(-eye.y / rd.y, FAR) : FAR;
     vec3 p = eye + t * rd;
     vec3 colour, fallen;
 
     if (on_floor) {
         // The water: dark, and a mirror the flatter the eye looks along it. Its slope bends what it reflects.
-        float fine = clamp(0.25 * WAVE_LENGTH * -rd.y / (pixel * t), 0.0, 1.0);
-        vec2 sl = slope(p.xz, fine);
+        float grain = -rd.y / (pixel * t);                                 // pixels to a metre of water, along the view
+        vec2 sl = slope(p.xz, grain);
         vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
         vec3 r = reflect(rd, n);
-        r = normalize(vec3(r.x, max(r.y, 0.02), r.z));
+        r.y = abs(r.y);                                                     // never down into the water
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
         vec3 mirrored = gather(p, r, 40.0, 0.0, GLOSS, STREAK, 1.0, vec3(0.0, 1.0, 0.0), fallen);
         // A little of the light that falls on it comes back out of the water itself.
-        colour = fresnel * (mirrored + sky(r)) + 0.05 / PI * vec3(1.0, 0.85, 0.7) * (fallen + room);
+        colour = fresnel * (mirrored + sky(r)) + 0.05 / PI * vec3(1.0, 0.85, 0.7) * fallen;
     } else {
         colour = sky(rd);
     }

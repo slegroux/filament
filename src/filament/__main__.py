@@ -35,7 +35,7 @@ from .sound import Piano, Remote
 
 MAX_DT = 0.1  # seconds: the longest step the bulbs are given, after a stalled frame
 TRACE_ROWS = 1080  # the room is traced at the window's own pixels, up to this many rows
-RIPPLE_LIFE = 9.0  # seconds a ripple is drawn for
+RIPPLE_LIFE = 7.0  # seconds a ripple is drawn for
 STILL_STEP = 1 / 60  # seconds a frame, when rendering to a file
 
 
