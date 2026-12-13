@@ -36,7 +36,7 @@ RIPPLE_WIDTH = (
     0.22,
     0.1,
 )  # metres from a ring's swell to its trough when it starts, and how much more a second
-RIPPLE_FADE = 2.0  # seconds a ripple takes to fall to a third
+RIPPLE_FADE = 3.0  # seconds a ripple takes to fall to a third
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
 
 
@@ -48,8 +48,8 @@ class Look:
     focus: float = 12.0  # metres from the lens to what is sharp when nothing is lit: the middle of the field
     follow: float = 2.5  # seconds the focus takes to move to where the light is (0: it stays put)
     reach: float = 2.5  # metres the focus may move either way
-    swell: float = 0.011  # the slope of the water's own slow waves
-    ripple: float = 0.1  # the slope of the ring a key struck as hard as can be sends over the water
+    swell: float = 0.018  # the slope of the water's own slow waves
+    ripple: float = 0.22  # the slope of the ring a key struck as hard as can be sends over the water
     motes: float = 1.0  # how brightly the dust near a bulb catches its light (0: no dust)
     night: float = 0.0015  # the night sky's light at the horizon
     bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs

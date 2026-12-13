@@ -13,6 +13,7 @@ const float ROD = 0.012;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
 const float FAR = 4.0e4;       // metres: as far as a ray is followed; the water runs to the horizon
+const float GLINT = 8.0;       // how much plainer than life a wave's lit side is
 const float MIST = 0.6;        // metres up the mist over the water thins to a third
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
 const float GLOSS = 0.025;     // the blur of the water's finest wavelets: metres per metre a reflection has travelled
@@ -60,17 +61,20 @@ float arc(float x) {
 // The night sky along `rd`: a little cold light low down, none overhead.
 vec3 sky(vec3 rd) { return night * vec3(0.3, 0.5, 1.0) * exp(-7.0 * max(rd.y, 0.0)); }
 
-// A unit-ish direction for each point of a grid.
-vec2 turned(vec2 p) {
-    return 2.0 * fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453) - 1.0;
+// A direction for each point of a grid, turning slowly at a rate of its own: noise built on it
+// wells up and sinks where it is, as water does, and does not only slide past.
+vec2 turned(vec2 p, float spin) {
+    float h = fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    float a = 6.2832 * h + spin * (0.6 + 0.8 * fract(h * 57.0));
+    return vec2(cos(a), sin(a));
 }
 
-// The slope of smooth noise at `p` (gradient noise, differentiated exactly): each part within about -1 to 1.
-vec2 lean(vec2 p) {
+// The slope of smooth noise at `p` (gradient noise, differentiated exactly): each part within about -1.5 to 1.5.
+vec2 lean(vec2 p, float spin) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    vec2 ga = turned(i), gb = turned(i + vec2(1.0, 0.0)), gc = turned(i + vec2(0.0, 1.0)), gd = turned(i + vec2(1.0, 1.0));
+    vec2 ga = turned(i, spin), gb = turned(i + vec2(1.0, 0.0), spin), gc = turned(i + vec2(0.0, 1.0), spin), gd = turned(i + vec2(1.0, 1.0), spin);
     float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0)), vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
     float bend = va - vb - vc + vd;
     return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * bend + vec2(vb, vc) - va);
@@ -84,10 +88,10 @@ float fade(float size, float grain) { return clamp(0.25 * size * grain, 0.0, 1.0
 
 // The water's slope at `p`: its own slow waves, and the ring spreading from each struck bulb.
 vec2 slope(vec2 p, float grain) {
-    // Three sizes of wave, each turned and drifting its own way, so nothing lines up or repeats.
-    vec2 s = swell * (1.3 * fade(0.9, grain) * lean(p * 1.1 + clock * vec2(0.06, 0.035))
-        + fade(0.43, grain) * (lean(TURN * p * 2.3 + clock * vec2(-0.09, 0.06)) * TURN)
-        + 0.7 * fade(0.21, grain) * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.05, -0.13))));
+    // Three sizes of wave, each turned, drifting and welling its own way, so nothing lines up or repeats.
+    vec2 s = swell * (1.3 * fade(0.9, grain) * lean(p * 1.1 + clock * vec2(0.24, 0.14), 0.8 * clock)
+        + fade(0.43, grain) * (lean(TURN * p * 2.3 + clock * vec2(-0.33, 0.22), 1.2 * clock) * TURN)
+        + 0.7 * fade(0.21, grain) * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.2, -0.45), 2.0 * clock)));
     for (int i = 0; i < dropped; i++) {
         // A ring is one swell and its trough. It is wider the further it has gone, and no two bulbs'
         // are the same width, so that many rings at once do not add up to even stripes.
@@ -98,7 +102,7 @@ vec2 slope(vec2 p, float grain) {
         if (d2 < inner * inner || d2 > outer * outer) continue;
         float r = sqrt(d2) + 1e-4;
         float x = (r - drops[i].z) / drops[i].w;
-        s += d / r * (steep[i] * fade(2.0 * drops[i].w, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + 2.0 * r));
+        s += d / r * (steep[i] * fade(2.0 * drops[i].w, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + r));
     }
     return s;
 }
@@ -234,9 +238,10 @@ vec4 shade(Material m) {
         vec3 r = reflect(rd, n);
         r.y = abs(r.y);                                                     // never down into the water
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
-        vec3 mirrored = gather(p, r, 40.0, 0.0, GLOSS, STREAK, 1.0, vec3(0.0, 1.0, 0.0), fallen);
+        // The side of a wave that leans toward a bulb catches more of its light: GLINT times over, so a ring shows all the way round.
+        vec3 mirrored = gather(p, r, 40.0, 0.0, GLOSS, STREAK, 1.0, vec3(-GLINT * sl.x, 1.0, -GLINT * sl.y), fallen);
         // A little of the light that falls on it comes back out of the water itself.
-        colour = fresnel * (mirrored + sky(r)) + 0.05 / PI * vec3(1.0, 0.85, 0.7) * fallen;
+        colour = fresnel * (mirrored + sky(r)) + 0.07 / PI * vec3(1.0, 0.85, 0.7) * fallen;
     } else {
         colour = sky(rd);
     }
