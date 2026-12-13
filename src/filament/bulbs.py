@@ -30,7 +30,9 @@ CATCH, LET_GO = (
 )  # how far down the pedal starts to hold, and how far up it stops: a half pedal does not chatter
 RING_BASS, RING_TREBLE = 10.0, 2.0  # seconds a ringing note's level takes to fall to 37 %, at A0 and at C8
 DAMP = 0.35  # seconds, the same once the note is damped: the light it leaves behind
-PREHEAT = 0.08  # the level every bulb rests at: the filament a dull red point, so the room shows where its bulbs are
+PREHEAT = 0.08  # the level a bulb rests at when the resting glow is on: the filament a dull red point
+REST = 0.0  # the level a bulb rests at unless told otherwise: an unplayed bulb is out
+OUT = 0.01  # a fading note below this level is out: a dimmer is sent 0, not an endless tail
 WARM, COOL = (
     0.035,
     0.25,
@@ -63,7 +65,7 @@ class Bulbs:
         preheat: The level a bulb rests at, 0 to 1 (0: an unplayed bulb is out).
     """
 
-    def __init__(self, preheat: float = PREHEAT) -> None:
+    def __init__(self, preheat: float = REST) -> None:
         self.preheat = preheat
         self.level = np.full(COUNT, float(preheat))
         self.heat = self.level.copy()
@@ -110,6 +112,7 @@ class Bulbs:
     def step(self, dt: float) -> None:
         """Lets ``dt`` seconds pass: the notes fall, and the filaments follow their dimmers."""
         self._note *= np.exp(-dt / np.where(self.ringing, self._ring, DAMP))
+        self._note[self._note < OUT] = 0.0
         np.maximum(self._note, self.preheat, out=self.level)
         lag = np.where(self.level > self.heat, WARM, COOL)
         self.heat += (self.level - self.heat) * (1.0 - np.exp(-dt / lag))

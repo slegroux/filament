@@ -10,7 +10,7 @@ MIDDLE_C = 60
 
 
 def test_a_key_lights_its_own_bulb_as_bright_as_it_is_hit():
-    soft, hard = Bulbs(), Bulbs()
+    soft, hard = Bulbs(PREHEAT), Bulbs(PREHEAT)
     soft.note_on(MIDDLE_C, 0.2)
     hard.note_on(MIDDLE_C, 0.9)
     assert soft.level[MIDDLE_C - LOW] == pytest.approx(strike(0.2))
@@ -23,7 +23,7 @@ def test_a_key_lights_its_own_bulb_as_bright_as_it_is_hit():
 
 
 def test_a_held_note_fades_slowly_and_a_released_one_quickly_back_to_its_rest():
-    held, released = Bulbs(), Bulbs()
+    held, released = Bulbs(PREHEAT), Bulbs(PREHEAT)
     for bulbs in (held, released):
         bulbs.note_on(MIDDLE_C, 0.8)
     released.note_off(MIDDLE_C)
@@ -37,7 +37,7 @@ def test_a_held_note_fades_slowly_and_a_released_one_quickly_back_to_its_rest():
 
 
 def test_the_pedal_holds_a_released_note_until_it_comes_up():
-    bulbs = Bulbs()
+    bulbs = Bulbs(PREHEAT)
     bulbs.pedal_to(0.4)  # not far enough down to hold
     assert not bulbs.pedal
     bulbs.pedal_to(0.9)
@@ -56,7 +56,7 @@ def test_the_pedal_holds_a_released_note_until_it_comes_up():
 
 
 def test_the_filament_follows_its_dimmer_a_moment_late():
-    bulbs = Bulbs()
+    bulbs = Bulbs(PREHEAT)
     bulbs.note_on(MIDDLE_C, 1.0)
     i = MIDDLE_C - LOW
     bulbs.step(1 / 60)
@@ -132,3 +132,13 @@ def test_a_midi_file_plays_its_notes_and_pedal_at_its_tempo_then_starts_again(tm
     again = player.step(1.0 + TAIL)
     assert [kind for kind, _, _ in again] == ["on", "off", "clear"] and player.time == 0.0
     assert player.step(LEAD)[0] == ("on", 60, 1.0)
+
+
+def test_a_bulb_is_out_at_rest_and_a_damped_note_goes_fully_out():
+    bulbs = Bulbs()
+    assert np.all(bulbs.level == 0.0)
+    bulbs.note_on(MIDDLE_C, 0.8)
+    bulbs.note_off(MIDDLE_C)
+    for _ in range(300):
+        bulbs.step(1 / 60)
+    assert np.all(bulbs.level == 0.0) and bulbs.heat[MIDDLE_C - LOW] < 0.01

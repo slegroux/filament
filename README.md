@@ -30,7 +30,7 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | `--sound` | A soft piano sounds for the notes the MIDI input plays (for a keyboard with no sound of its own). |
 | `--ordered` | The keys run across the room from left to right, low to high, instead of being scattered over it. |
 | `--mute` | No sound at all, not even the piece's. |
-| `--preheat LEVEL` | The level every bulb rests at, 0 to 1. Default 0.08, a dull red point; 0 puts unplayed bulbs out. |
+| `--preheat LEVEL` | The level every bulb rests at, 0 to 1. Default 0: unplayed bulbs are out. 0.08 is a dull red point in each, which `p` turns on and off in the window. |
 | `--seed N` | Which scatter of the bulbs over the floor. Default 7. |
 | `--fullscreen`, `--size WxH` | As they say. The window is 1280x720 unless `--size`. |
 | `--still PATH` | Renders to an image file instead of opening a window, with `--at` and `--size`. |

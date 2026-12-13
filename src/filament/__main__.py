@@ -26,7 +26,7 @@ import kiln
 import kiln.testing
 import numpy as np
 
-from .bulbs import LOW, PREHEAT, Bulbs, scatter
+from .bulbs import LOW, PREHEAT, REST, Bulbs, scatter
 from .demo import Player
 from .midifile import FilePlayer
 from .scene import Scene
@@ -65,7 +65,7 @@ class Filament(kiln.App):
         sound: bool = False,
         scattered: bool = True,
         mute: bool = False,
-        preheat: float = PREHEAT,
+        preheat: float = REST,
         seed: int = 7,
         at: float = 0.0,
         step: float | None = None,
@@ -212,9 +212,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--preheat",
         type=float,
-        default=PREHEAT,
+        default=REST,
         metavar="LEVEL",
-        help=f"the level a bulb rests at, 0 to 1 (default {PREHEAT}; 0: out)",
+        help=f"the level a bulb rests at, 0 to 1 (default {REST:g}: out; {PREHEAT} is a dull red point, as p gives in the window)",
     )
     parser.add_argument("--seed", type=int, default=7, help="which scatter of the bulbs (default 7)")
     parser.add_argument("--fullscreen", action="store_true")

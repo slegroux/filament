@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from filament.__main__ import Filament
-from filament.bulbs import LOW, PREHEAT
+from filament.bulbs import LOW
 
 SIZE = (320, 180)
 
@@ -46,5 +46,5 @@ def test_a_midi_keyboard_lights_its_bulb_and_the_pedal_holds_it():
     app = Played(("Piano",), mute=True, step=1 / 60)
     kiln.testing.render_frames(app, frames=80, size=SIZE, background=0)
     assert app.pedalled > 0.8
-    assert app.bulbs.level[72 - LOW] == PREHEAT
-    assert np.all(app.bulbs.level == PREHEAT)
+    assert 0.0 < app.bulbs.level[72 - LOW] < 0.05  # damped: fading out
+    assert np.all(np.delete(app.bulbs.level, 72 - LOW) == 0.0)  # an unplayed bulb is out
