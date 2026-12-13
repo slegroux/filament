@@ -23,8 +23,8 @@ FULL_KELVIN = (
 )
 FIELD_OF_VIEW = 36.0  # degrees, top to bottom, in a frame at least as wide as FRAME
 FRAME = 16 / 9  # a narrower frame widens its view to keep the whole field across
-EYE_HEIGHT = 4.0  # metres: the camera looks down on the field
-LOOK_AT = (0.0, 0.75, -0.3)
+EYE_HEIGHT = 3.2  # metres: the camera looks down on the field
+LOOK_AT = (0.0, 0.9, -2.5)  # aimed so the field fills the frame, with room above it for the halos
 DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
 
@@ -34,10 +34,12 @@ class Look:
     """The picture's settings; the defaults are tuned by eye against the reference photograph."""
 
     haze: float = 0.14  # how much of a bulb's light a metre of air sends to the eye
+    focus: float = 12.0  # metres from the lens to the bulbs that are sharp: the middle of the field
+    bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs
     bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
-    exposure: float = 2.5
+    exposure: float = 3.0
     flare: float = 0.05  # the tight glow a bright bulb gets from the lens
-    veil: float = 0.1  # and the wide one
+    veil: float = 0.14  # and the wide one
     flare_knee: float = 1.0  # light under this adds no flare
     flare_cap: float = 40.0  # and light over this adds no more
     vignette: float = 0.45
@@ -118,6 +120,7 @@ class Scene:
         room["eye"], room["look"] = eye, look_at
         room["zoom"] = min(1.0, aspect / FRAME) / math.tan(math.radians(FIELD_OF_VIEW) / 2)
         room["haze"], room["clock"] = look.haze, time
+        room["focus"], room["bokeh"] = look.focus, look.bokeh
         with self.frame:
             kiln.clear(0, 0, 0, 255)
             with room:
