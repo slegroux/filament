@@ -23,6 +23,11 @@ LOW, HIGH = 21, 108  # the piano's keys as MIDI notes: A0 to C8
 COUNT = HIGH - LOW + 1
 
 SOFTEST = 0.4  # the level of the softest note: a dull orange glow, well above the preheat
+CURVE = 0.7  # the exponent a note's velocity is raised to: under 1 lifts soft playing (recorded performances sit near velocity 0.35)
+CATCH, LET_GO = (
+    0.5,
+    0.3,
+)  # how far down the pedal starts to hold, and how far up it stops: a half pedal does not chatter
 RING_BASS, RING_TREBLE = 10.0, 2.0  # seconds a ringing note's level takes to fall to 37 %, at A0 and at C8
 DAMP = 0.35  # seconds, the same once the note is damped: the light it leaves behind
 PREHEAT = 0.08  # the level every bulb rests at: the filament a dull red point, so the room shows where its bulbs are
@@ -43,13 +48,13 @@ LOW_SHARE = 0.3  # how many of the bulbs are near the floor
 
 def strike(velocity: float) -> float:
     """The level a key hit at ``velocity`` (0 to 1) lights its bulb to."""
-    return SOFTEST + (1.0 - SOFTEST) * min(max(float(velocity), 0.0), 1.0)
+    return SOFTEST + (1.0 - SOFTEST) * min(max(float(velocity), 0.0), 1.0) ** CURVE
 
 
 class Bulbs:
     """The 88 bulbs' levels, from the keys and the pedal.
 
-    Call ``note_on``, ``note_off`` and ``sustain`` as the piano plays, and ``step`` once a frame.
+    Call ``note_on``, ``note_off`` and ``pedal_to`` as the piano plays, and ``step`` once a frame.
 
     Attributes:
         level: What each bulb's dimmer is sent, 0 to 1, lowest key first: an (88,) array.
@@ -91,6 +96,10 @@ class Bulbs:
         self.pedal = bool(down)
         if not self.pedal:
             self.ringing = self.down.copy()
+
+    def pedal_to(self, position: float) -> None:
+        """The sustain pedal moves to ``position``, 0 up to 1 down: it holds from ``CATCH`` down and lets go above ``LET_GO``."""
+        self.sustain(position >= (LET_GO if self.pedal else CATCH))
 
     def clear(self) -> None:
         """Every key up and the pedal up, as after an "all notes off"."""

@@ -16,6 +16,7 @@ uv sync
 uv run filament                          # every MIDI input found lights the room; with none, a piece plays itself
 uv run filament --input "Digital Piano"  # only the MIDI input with that in its name
 uv run filament --demo                   # the piece that plays itself, with sound, whatever is plugged in
+uv run filament --file midi/song.mid     # a MIDI file plays the room instead, over and over, with sound
 uv run filament --list                   # the MIDI inputs, then exit
 uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds into the piece, to a file
 ```
@@ -24,7 +25,10 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | --- | --- |
 | `--input NAME` | Listens only to the MIDI input with `NAME` in its name. Default: every input. |
 | `--demo` | Plays the piece that plays itself. On by default when no MIDI input is found. |
+| `--file PATH` | A standard MIDI file plays the room in place of that piece: every track as one piano, with its pedal and tempo changes, starting again four seconds after its end. |
+| `--to NAME` | The piece's or the file's notes sound on the MIDI output with `NAME` in its name (a digital piano, or Ableton Live through the IAC Driver) in place of Filament's own piano voice. |
 | `--sound` | A soft piano sounds for the notes the MIDI input plays (for a keyboard with no sound of its own). |
+| `--ordered` | The keys run across the room from left to right, low to high, instead of being scattered over it. |
 | `--mute` | No sound at all, not even the piece's. |
 | `--preheat LEVEL` | The level every bulb rests at, 0 to 1. Default 0.08, a dull red point; 0 puts unplayed bulbs out. |
 | `--seed N` | Which scatter of the bulbs over the floor. Default 7. |
@@ -36,19 +40,20 @@ Keys in the window:
 
 | Key | Does |
 | --- | --- |
-| `space` | Starts and stops the piece that plays itself. |
+| `space` | Starts and stops the piece that plays itself, or the MIDI file. |
+| `m` | Moves the keys between their order across the room and a scatter. |
 | `p` | Turns the bulbs' resting glow off and on. |
 | `f` | Fullscreen on and off. |
 | `Esc` | Quits. |
 
 ## What it listens to
 
-- **Note on** (MIDI notes 21 to 108, a piano's A0 to C8): the key's bulb lights. The softest note gives a dull orange glow and the hardest the full bulb. Notes off the piano are ignored.
+- **Note on** (MIDI notes 21 to 108, a piano's A0 to C8): the key's bulb lights. The softest note gives a dull orange glow and the hardest the full bulb, on a curve that lifts soft playing. Notes off the piano are ignored.
 - **Note off**: the note is damped and its bulb falls dark in about a second.
-- **Sustain pedal** (controller 64): holds released notes; their bulbs keep fading slowly until the pedal comes up.
+- **Sustain pedal** (controller 64): holds released notes; their bulbs keep fading slowly until the pedal comes up. It holds from half way down and lets go above a third, so a half pedal does not chatter.
 - **All notes off** (controllers 120 and 123): every key and the pedal up.
 
-While a note rings, its bulb fades as the string does: about ten seconds to a third of its level at the lowest key, two at the highest. The keys run across the room from left to right as you look at it, low to high, and are spread in depth at random.
+While a note rings, its bulb fades as the string does: about ten seconds to a third of its level at the lowest key, two at the highest. The keys are scattered over the room, so any music lights all of it; with `--ordered` (or `m`) they run across it from left to right as you look at it, low to high, and most music then plays in the middle.
 
 ## How it is made
 
@@ -59,7 +64,8 @@ While a note rings, its bulb fades as the string does: about ten seconds to a th
 | `src/filament/shaders/room.glsl` | The room, traced per pixel: the floor and its reflections, the wall, the stands, each bulb's glass and its halo in the haze. |
 | `src/filament/shaders/grade.glsl` | The camera: lens flare, exposure, grain. |
 | `src/filament/demo.py` | `Player`: the piece that plays itself. |
-| `src/filament/sound.py` | `Piano`: the soft piano voice the piece is heard on. |
+| `src/filament/midifile.py` | `FilePlayer`: a MIDI file as the same kind of performance (read with `mido`). |
+| `src/filament/sound.py` | `Piano`: the soft piano voice the piece is heard on. `Remote`: a MIDI output that sounds it instead. |
 | `src/filament/__main__.py` | The app and its options. |
 
 The numbers to tune are the constants at the top of `bulbs.py` (how bright, how long a note rings, the resting glow) and the fields of `Look` in `scene.py` (haze, exposure, flare).
@@ -71,3 +77,7 @@ uv run pytest
 ```
 
 Two of the tests open a hidden window and are marked `gpu`.
+
+## MIDI files
+
+`midi/` is ignored by git: put files of your own there. Any standard MIDI file of piano music works. Recorded performances (with real velocities and pedalling) show the room best; the MAESTRO dataset holds 1276 of them (CC BY-NC-SA 4.0), and the Mutopia Project has public-domain scores as MIDI.

@@ -1,4 +1,4 @@
-"""The demo's piano: a soft, felt-like voice on Kiln's synth, in a large room."""
+"""What sounds the notes Filament plays itself: a soft piano voice on Kiln's synth, or another instrument over MIDI."""
 
 from __future__ import annotations
 
@@ -30,3 +30,26 @@ class Piano:
 
     def silence(self) -> None:
         self.synth.note_off()
+
+
+class Remote:
+    """Another instrument plays the notes: a MIDI output, such as a digital piano or Ableton Live.
+
+    It is sent each note when it is struck and its note-off when it stops ringing, so the pedal
+    is already in the notes' lengths and no controller is sent.
+
+    Args:
+        name: The MIDI output's name, or a part of it that only one output has.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.out = kiln.MidiOutput(name)
+
+    def strike(self, note: int, velocity: float) -> None:
+        self.out.note_on(note, velocity)
+
+    def damp(self, note: int) -> None:
+        self.out.note_off(note)
+
+    def silence(self) -> None:
+        self.out.all_notes_off()

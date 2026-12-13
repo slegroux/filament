@@ -2,6 +2,8 @@
 
     uv run filament                  the room, lit by every MIDI input found; with none, a piece that plays itself
     uv run filament --demo           the piece that plays itself, with sound, whatever is plugged in
+    uv run filament --file song.mid  a MIDI file plays the room instead, over and over, with sound
+    uv run filament --file song.mid --to "Digital Piano"    the file's notes sound on that MIDI output instead
     uv run filament --input Piano    only the MIDI input whose name has "Piano" in it
     uv run filament --list           the MIDI inputs, then exit
     uv run filament --sound          a soft piano sounds for what the MIDI input plays
@@ -10,8 +12,9 @@
 
 Each key of the piano (MIDI notes 21 to 108) lights one bulb, as bright as the key is hit; the
 light fades as the note does, and the sustain pedal (controller 64) holds it. Keys in the
-window: f fullscreen, space starts and stops the piece that plays itself, p turns the bulbs'
-resting glow off and on, esc quits.
+window: f fullscreen, space starts and stops the piece that plays itself, m moves the keys
+between their order across the room and a scatter, p turns the bulbs' resting glow off and on,
+esc quits.
 """
 
 from __future__ import annotations
@@ -25,8 +28,9 @@ import numpy as np
 
 from .bulbs import LOW, PREHEAT, Bulbs, scatter
 from .demo import Player
+from .midifile import FilePlayer
 from .scene import Scene
-from .sound import Piano
+from .sound import Piano, Remote
 
 MAX_DT = 0.1  # seconds: the longest step the bulbs are given, after a stalled frame
 TRACE_ROWS = 1080  # the room is traced at the window's own pixels, up to this many rows
@@ -39,7 +43,11 @@ class Filament(kiln.App):
     Args:
         inputs: The names of the MIDI inputs to listen to.
         demo: Whether the piece that plays itself starts playing.
+        file: A MIDI file to play in place of that piece.
+        to: The MIDI output that sounds the notes, in place of Filament's own piano voice.
         sound: Whether a piano sounds for the MIDI inputs' notes (the piece's own always sound).
+        scattered: Whether the keys are scattered over the room (any music then lights all of it) or run
+            across it from left to right, low to high, as on the keyboard.
         mute: No sound at all.
         preheat: The level every bulb rests at, 0 to 1.
         seed: Which scatter of the bulbs.
@@ -52,7 +60,10 @@ class Filament(kiln.App):
         inputs: tuple[str, ...] = (),
         *,
         demo: bool = False,
+        file: Path | None = None,
+        to: str | None = None,
         sound: bool = False,
+        scattered: bool = True,
         mute: bool = False,
         preheat: float = PREHEAT,
         seed: int = 7,
@@ -64,11 +75,14 @@ class Filament(kiln.App):
         self.rest = preheat if preheat > 0 else PREHEAT  # what p turns back on
         self.bulbs = Bulbs(preheat)
         self.layout = scatter(seed)
-        self.player = Player() if demo else None
-        self.piano: Piano | None = None
+        self.scatter_of_keys = np.random.default_rng(seed).permutation(len(self.bulbs.level))
+        self.scattered = scattered
+        self.file, self.to = file, to
+        self.piano: Piano | Remote | None = None
         self.sounding: set[int] = set()  # the notes the piano holds
         self.step = step
         self.time = 0.0
+        self.player = self.new_player() if demo else None
         for _ in range(round(at / STILL_STEP)):
             self.advance(STILL_STEP, quiet=True)
 
@@ -77,6 +91,16 @@ class Filament(kiln.App):
         self.scene = Scene(self.layout, *self.trace_size())
         self.inputs = [kiln.MidiInput(name) for name in self.input_names]
 
+    def new_player(self) -> Player | FilePlayer:
+        """The MIDI file from its start, or the piece that plays itself (other notes each time)."""
+        return FilePlayer(self.file) if self.file else Player(seed=3 + int(self.time * 1000) % 9973)
+
+    def exit(self) -> None:
+        if self.piano is not None:  # no note is left sounding on another instrument
+            for note in self.sounding:
+                self.piano.damp(note)
+            self.piano.silence()
+
     def trace_size(self) -> tuple[int, int]:
         width, height = kiln.window.pixel_size
         scale = min(1.0, TRACE_ROWS / height)
@@ -84,17 +108,17 @@ class Filament(kiln.App):
 
     def play(self, kind: str, note: int = 0, value: float = 0.0, sound: bool = False) -> None:
         """One thing the pianist does: ``"on"`` (a key down, ``value`` its velocity), ``"off"``,
-        ``"pedal"`` (down from 0.5 up) or ``"clear"`` (everything up). With ``sound`` the piano plays it."""
+        ``"pedal"`` (``value`` how far down, 0 to 1) or ``"clear"`` (everything up). With ``sound`` the piano plays it."""
         if kind == "on":
             self.bulbs.note_on(note, value)
             if sound and not self.mute and LOW <= note < LOW + len(self.bulbs.level):
-                self.piano = self.piano or Piano()
+                self.piano = self.piano or (Remote(self.to) if self.to else Piano())
                 self.piano.strike(note, value)
                 self.sounding.add(note)
         elif kind == "off":
             self.bulbs.note_off(note)
         elif kind == "pedal":
-            self.bulbs.sustain(value >= 0.5)
+            self.bulbs.pedal_to(value)
         elif kind == "clear":
             self.bulbs.clear()
         for held in [n for n in self.sounding if not self.bulbs.ringing[n - LOW]]:
@@ -123,7 +147,11 @@ class Filament(kiln.App):
         self.advance(self.step if self.step is not None else min(kiln.clock.dt, MAX_DT))
 
     def draw(self) -> None:
-        self.scene.render(self.bulbs.heat, self.time)
+        heat = self.bulbs.heat
+        if self.scattered:  # key k lights the bulb at place scatter_of_keys[k]
+            heat = np.empty_like(heat)
+            heat[self.scatter_of_keys] = self.bulbs.heat
+        self.scene.render(heat, self.time)
         width, height = kiln.window.size
         self.scene.show(0, 0, width, height, self.time)
 
@@ -134,10 +162,12 @@ class Filament(kiln.App):
         letter = chr(key).lower() if 0 < key < 128 else ""
         if letter == "f":
             kiln.window.fullscreen = not kiln.window.fullscreen
+        elif letter == "m":
+            self.scattered = not self.scattered
         elif letter == "p":
             self.bulbs.preheat = 0.0 if self.bulbs.preheat > 0 else self.rest
         elif letter == " ":
-            self.player = None if self.player is not None else Player(seed=int(self.time * 1000) % 9973)
+            self.player = None if self.player is not None else self.new_player()
             self.play("clear")
 
 
@@ -159,6 +189,14 @@ def main(argv: list[str] | None = None) -> None:
         help="play the piece that plays itself (the default when no MIDI input is found)",
     )
     parser.add_argument(
+        "--file", type=Path, metavar="PATH", help="a MIDI file that plays the room in place of that piece"
+    )
+    parser.add_argument(
+        "--to",
+        metavar="NAME",
+        help="the MIDI output that sounds the piece's or the file's notes, in place of Filament's own piano voice",
+    )
+    parser.add_argument(
         "--input",
         metavar="NAME",
         help="listen only to the MIDI input with NAME in its name (default: every input)",
@@ -166,6 +204,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--list", action="store_true", help="list the MIDI inputs and exit")
     parser.add_argument("--sound", action="store_true", help="a soft piano sounds for the MIDI input's notes")
     parser.add_argument("--mute", action="store_true", help="no sound, not even the piece's")
+    parser.add_argument(
+        "--ordered",
+        action="store_true",
+        help="run the keys across the room from left to right, low to high, instead of scattering them (m in the window)",
+    )
     parser.add_argument(
         "--preheat",
         type=float,
@@ -195,6 +238,8 @@ def main(argv: list[str] | None = None) -> None:
         "--at", type=float, default=0.0, metavar="SECONDS", help="start this far into the piece"
     )
     args = parser.parse_args(argv)
+    if args.file is not None and not args.file.is_file():
+        parser.error(f"--file: no such file: {args.file}")
 
     names = tuple(kiln.midi.inputs())
     if args.list:
@@ -202,7 +247,14 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.still is not None:
         app = Filament(
-            demo=True, mute=True, preheat=args.preheat, seed=args.seed, at=args.at, step=STILL_STEP
+            demo=True,
+            file=args.file,
+            scattered=not args.ordered,
+            mute=True,
+            preheat=args.preheat,
+            seed=args.seed,
+            at=args.at,
+            step=STILL_STEP,
         )
         frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=args.size, background=0)
         args.still.parent.mkdir(parents=True, exist_ok=True)
@@ -213,16 +265,26 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     listen = (args.input,) if args.input else names
-    demo = args.demo or not listen
+    demo = args.demo or args.file is not None or not listen
+    playing = f"playing {args.file.name}" if args.file else "playing the piece"
     if listen:
         print(
             f"filament: listening to {', '.join(listen)}"
-            + (", and playing the piece (space stops it)" if demo else " (space plays a piece)")
+            + (f", and {playing} (space stops it)" if demo else " (space plays a piece)")
         )
     else:
-        print("filament: no MIDI input found, so the room plays a piece of its own (space stops it)")
+        print(f"filament: no MIDI input found; {playing} (space stops it)")
     app = Filament(
-        listen, demo=demo, sound=args.sound, mute=args.mute, preheat=args.preheat, seed=args.seed, at=args.at
+        listen,
+        demo=demo,
+        file=args.file,
+        to=args.to,
+        sound=args.sound,
+        scattered=not args.ordered,
+        mute=args.mute,
+        preheat=args.preheat,
+        seed=args.seed,
+        at=args.at,
     )
     kiln.run(app, *args.size, title="filament", fullscreen=args.fullscreen, background=0)
 

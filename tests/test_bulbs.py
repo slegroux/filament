@@ -38,14 +38,18 @@ def test_a_held_note_fades_slowly_and_a_released_one_quickly_back_to_its_rest():
 
 def test_the_pedal_holds_a_released_note_until_it_comes_up():
     bulbs = Bulbs()
-    bulbs.sustain(True)
+    bulbs.pedal_to(0.4)  # not far enough down to hold
+    assert not bulbs.pedal
+    bulbs.pedal_to(0.9)
     bulbs.note_on(MIDDLE_C, 0.8)
     bulbs.note_off(MIDDLE_C)
     for _ in range(30):
         bulbs.step(1 / 60)
     i = MIDDLE_C - LOW
     assert bulbs.ringing[i] and bulbs.level[i] > 0.8 * strike(0.8)
-    bulbs.sustain(False)
+    bulbs.pedal_to(0.4)  # a half pedal still holds once it is down
+    assert bulbs.pedal and bulbs.ringing[i]
+    bulbs.pedal_to(0.1)
     for _ in range(60):
         bulbs.step(1 / 60)
     assert not bulbs.ringing[i] and bulbs.level[i] == PREHEAT
@@ -94,3 +98,37 @@ def test_the_piece_plays_piano_keys_and_lets_every_one_go():
             held.discard(note)
     assert len(held) <= 12  # only the notes still sounding at the cut
     assert {value for kind, _, value in events if kind == "pedal"} == {0.0, 1.0}
+
+
+def test_a_midi_file_plays_its_notes_and_pedal_at_its_tempo_then_starts_again(tmp_path):
+    import mido
+
+    from filament.midifile import LEAD, TAIL, FilePlayer
+
+    track = mido.MidiTrack()
+    track.append(mido.MetaMessage("set_tempo", tempo=1_000_000, time=0))  # a second a beat
+    track.append(mido.Message("note_on", note=60, velocity=127, time=960))  # two beats of silence, skipped
+    track.append(mido.Message("control_change", control=64, value=127, time=240))
+    track.append(
+        mido.Message("note_on", note=60, velocity=0, time=240)
+    )  # a note-on at velocity 0 is a note-off
+    track.append(mido.MetaMessage("set_tempo", tempo=500_000, time=0))  # twice as fast from here
+    track.append(mido.Message("note_on", note=72, velocity=64, time=480))
+    track.append(mido.Message("note_off", note=72, velocity=0, time=480))
+    song = mido.MidiFile(ticks_per_beat=480)
+    song.tracks.append(track)
+    song.save(tmp_path / "song.mid")
+
+    player = FilePlayer(tmp_path / "song.mid")
+    assert [(round(when, 3), kind, note, round(value, 2)) for when, kind, note, value in player.events] == [
+        (LEAD, "on", 60, 1.0),
+        (LEAD + 0.5, "pedal", 0, 1.0),
+        (LEAD + 1.0, "off", 60, 0.0),
+        (LEAD + 1.5, "on", 72, 0.5),
+        (LEAD + 2.0, "off", 72, 0.0),
+    ]
+    played = player.step(LEAD + 1.2)
+    assert [kind for kind, _, _ in played] == ["on", "pedal", "off"]
+    again = player.step(1.0 + TAIL)
+    assert [kind for kind, _, _ in again] == ["on", "off", "clear"] and player.time == 0.0
+    assert player.step(LEAD)[0] == ("on", 60, 1.0)

@@ -79,7 +79,7 @@ RUN = (
 
 Event = tuple[
     str, int, float
-]  # ("on", note, velocity), ("off", note, 0.0) or ("pedal", 0, 1.0 down / 0.0 up)
+]  # ("on", note, velocity), ("off", note, 0.0), ("pedal", 0, 1.0 down / 0.0 up) or ("clear", 0, 0.0)
 
 
 class Player:
