@@ -60,6 +60,16 @@ Keys in the window:
 
 While a note rings, its bulb fades as the string does: about ten seconds to a third of its level at the lowest key, two at the highest. The keys are scattered over the room, so any music lights all of it; with `--ordered` (or `m`) they run across it from left to right as you look at it, low to high, and most music then plays in the middle.
 
+## Playing it from Ableton Live
+
+A clip in Live plays the room through the IAC Driver, macOS's own MIDI cable between programs (turned on in Audio MIDI Setup).
+
+1. In Live's Settings, under Link, Tempo & MIDI, turn **Track** on for the *output* port "IAC Driver (Bus 1)", and leave it off for the *input* port of the same name.
+2. Send the clip's notes there. A MIDI track with no instrument: set its **MIDI To** to the IAC Driver. A track with an instrument has no MIDI output, so add a second MIDI track with **MIDI From** the instrument's track, **Monitor** on **In**, and **MIDI To** the IAC Driver.
+3. Run `uv run filament --input IAC`. The room makes no sound of its own for a MIDI input: Live's instrument is what is heard.
+
+If the IAC Driver is also on as an input, a track that listens to "All Ins" hears its own notes come back and sends them out again, for ever: thousands of messages a second, and the room flickers instead of following the music. Turning the input port's **Track** off, or giving that track one named input, ends it.
+
 ## How it is made
 
 | File | Holds |
