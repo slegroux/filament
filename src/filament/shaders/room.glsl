@@ -1,6 +1,7 @@
-// Filament's room, traced per pixel: still dark water under a night sky, and 88 bulbs on thin
-// stands in the mist over it, seen through a lens that is sharp at one distance. Each struck
-// bulb sends a ring of ripples out over the water. There are no walls.
+// Filament's room, traced per pixel: dark water under a night sky, in the rain, and 88 bulbs on
+// thin stands in the mist over it, seen through a lens that is sharp at one distance. Each struck
+// bulb sends a ring of ripples out over the water, and its light falls on the glass and the
+// stands round it. There are no walls.
 //
 // Lengths are metres: x across the room, y up, z away from the audience. The colour written
 // is linear light, far brighter than 1 at a filament: grade.glsl brings it to the screen.
@@ -18,6 +19,10 @@ const float MIST = 0.6;        // metres up the mist over the water thins to a t
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
 const float GLOSS = 0.025;     // the blur of the water's finest wavelets: metres per metre a reflection has travelled
 const float STREAK = 7.0;      // how much longer than wide they draw a reflection
+const float STEAM = 4.0;       // how thick the steam off a lit bulb is in the rain
+const vec2 GLASS = vec2(0.03, 0.25);   // how much of a lit bulb's light an unlit one's glass scatters, and how much it mirrors
+const vec2 METAL = vec2(0.03, 0.1);    // the same for a stand
+const vec3 MOON = vec3(-0.49, 0.62, -0.61);  // where the night's light comes from: over the audience's left shoulder
 
 uniform vec4 bulbs[88];        // x, y, z of each bulb, the brightest first; w is unused
 uniform vec3 core[88];         // each filament's light, linear r, g, b: what its glass shows
@@ -109,6 +114,7 @@ vec2 shower(vec2 p, float size, float seed, float grain) {
 
 // Rain in the air, as it shows where a bulb lights it: thin streaks falling past, the nearer the longer.
 float streaks(vec2 s) {
+    s.x += s.y * (0.07 + 0.05 * sin(0.17 * clock) + 0.03 * sin(0.43 * clock + 1.3));   // the wind leans it, more in a gust
     float sum = 0.0;
     for (int k = 0; k < 3; k++) {
         float fk = float(k);
@@ -142,8 +148,9 @@ vec2 slope(vec2 p, float grain) {
         float x = (r - drops[i].z) / drops[i].w;
         s += d / r * (steep[i] * fade(2.0 * drops[i].w, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + r));
     }
-    // Two grids of squares, one turned, so the rain's rings show no grid.
-    if (rain > 0.0) s += shower(p, 1.0, 0.0, grain) + shower(TURN * p, 1.4, 31.0, grain) * TURN;
+    // Three grids of squares, each turned from the last, so the rain's rings show no grid.
+    if (rain > 0.0) s += shower(p, 1.0, 0.0, grain) + shower(TURN * p, 1.4, 31.0, grain) * TURN
+        + TURN * shower(p * TURN, 0.62, 57.0, grain);
     return s;
 }
 
@@ -210,11 +217,42 @@ vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch,
             vec3 q = ro + clamp(b, 0.0, far) * rd;                       // where the ray passes the bulb closest
             float wave = dot(sin(q * 1.1 + drift), cos(q.zxy * 0.83 + 1.7));    // slow soft shapes, -1.5 to 1.5
             thick = mix(thick, (1.0 + 0.38 * wave) * (0.8 + 1.1 * exp(-max(q.y, 0.0) / MIST)), shaped);
+            // Rain on hot glass: a wisp of steam rises off the bulb, widens, and leans with the wind.
+            vec3 over = q - bulbs[i].xyz;
+            float rise = over.y - 0.5 * BULB;
+            if (rain > 0.0 && rise > 0.0 && rise < 1.2) {
+                vec2 off = (over.xz + vec2(0.16, 0.03) * rise) / (0.02 + 0.2 * rise);
+                float out2 = dot(off, off);
+                if (out2 < 5.0) {
+                    vec3 at = vec3(over.x * 11.0 + bulbs[i].x * 3.1, rise * 6.0 - clock * 1.9, over.z * 11.0 + bulbs[i].z * 2.3);
+                    float curl = cloud(at) * cloud(2.3 * at + 9.0);
+                    thick += shaped * STEAM * rain * curl * exp(-out2) * smoothstep(0.0, 0.04, rise) * exp(-rise / 0.3);
+                }
+            }
         }
         seen += glow[i] * warmth * (haze * wisp * thick * air) + core[i] * glass;
         fallen += glow[i] * max(dot(d, n), 0.0) / (d2 * sqrt(d2) + 1e-4);
     }
     return seen;
+}
+
+// The light the lit bulbs throw on a small thing at `p` that faces `n` and is seen along `rd`: what
+// falls on it, and in `gleam` what a wet or polished face mirrors of it, the tighter the higher
+// `polish`. `own` is the bulb the thing belongs to: its light is left out.
+vec3 lamplight(vec3 p, vec3 n, vec3 rd, int own, float polish, out vec3 gleam) {
+    vec3 fall = vec3(0.0);
+    gleam = vec3(0.0);
+    vec3 r = reflect(rd, n);
+    for (int j = 0; j < lit; j++) {
+        if (j == own) continue;
+        vec3 l = bulbs[j].xyz - p;
+        float d2 = dot(l, l) + 0.01;
+        l *= inversesqrt(d2);
+        vec3 light = glow[j] / d2;
+        fall += light * max(0.3 + 0.7 * dot(n, l), 0.0);       // a round thing is lit a little past its edge
+        gleam += light * pow(max(dot(r, l), 0.0), polish);
+    }
+    return fall;
 }
 
 // Every bulb as a thing: its glass, which shows most at its edge and carries a small shine, and its
@@ -225,7 +263,7 @@ vec3 embers(vec3 ro, vec3 rd, float far) {
     vec3 seen = vec3(0.0);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), rd));
     vec3 over = cross(rd, right);
-    vec3 lit_by = moon() + 0.5 * room;
+    vec3 lit_by = moon() + 0.1 * room;
     for (int i = 0; i < N; i++) {
         vec3 d = bulbs[i].xyz - ro;
         float b = dot(d, rd);
@@ -238,10 +276,33 @@ vec3 embers(vec3 ro, vec3 rd, float far) {
         float ex = dot(e, right), ey = dot(e, over);
         float rr = h2 / g2, thin = BULB * BULB / g2, area;
         float wire = coil(ex, ey * ey, b, c, area);
+        float inside = 1.0 - smoothstep(0.75, 1.0, rr);
+        float rim = 2.5 * (0.08 + 0.92 * rr * rr);
         vec2 from_shine = vec2(-ex, -ey) / sqrt(g2) - vec2(-0.35, 0.4);
-        float glass = (1.0 - smoothstep(0.75, 1.0, rr)) * (2.5 * (0.08 + 0.92 * rr * rr) + 9.0 * exp(-dot(from_shine, from_shine) / 0.02));
-        seen += lit_by * (thin * glass + 8.0 * wire * 2.576 * FIL.x * FIL.y / area);
+        float body = inside * (rim + 9.0 * exp(-dot(from_shine, from_shine) / 0.02));
+        float wire_seen = 8.0 * wire * 2.576 * FIL.x * FIL.y / area;
+        seen += lit_by * (thin * body + wire_seen);
         if (i >= lit) seen += core[i] * wire / area;
+        if (lit > 0) {
+            // The lit bulbs show in it: each as a glint on the side of the glass that faces it, and a
+            // fainter one across from it, off the inside of the far wall. A glint is never drawn
+            // smaller than a pixel, and is the dimmer for it.
+            float back = sqrt(g2 - h2);
+            vec3 n = (-e - back * rd) / sqrt(g2);
+            vec3 r = reflect(rd, n), r2 = reflect(rd, (e - back * rd) / sqrt(g2));
+            float polish = clamp(0.9 * g2 / (PIXEL * PIXEL * b * b), 8.0, 60.0);
+            vec3 fall = vec3(0.0), gleam = vec3(0.0);
+            for (int j = 0; j < lit; j++) {
+                if (j == i) continue;
+                vec3 l = bulbs[j].xyz - bulbs[i].xyz;
+                float d2 = dot(l, l) + 0.01;
+                l *= inversesqrt(d2);
+                vec3 light = glow[j] / d2;
+                fall += light * max(0.3 + 0.7 * dot(n, l), 0.0);
+                gleam += light * (pow(max(dot(r, l), 0.0), polish) + 0.35 * pow(max(dot(r2, l), 0.0), polish));
+            }
+            seen += thin * inside * (GLASS.x * rim * fall + GLASS.y * polish * gleam) + GLASS.x * wire_seen * fall;
+        }
     }
     return seen;
 }
@@ -269,28 +330,50 @@ vec3 dust(vec3 ro, vec3 rd, float far, float pixel) {
     return seen;
 }
 
-// The stands: a brass socket under each glass, then a thin rod down to the floor, lit from above
-// by their own bulb. Returns their colour, and in a how much of the pixel they cover.
-vec4 stands(vec3 ro, vec3 rd, float far, float pixel) {
-    float inv = 1.0 / max(dot(rd.xz, rd.xz), 1e-6);
+// The stands: a brass socket under each glass, then a thin rod down to the water. Each is round, and
+// wet: lit by its own bulb from above, by the lit bulbs round it from their side, and by the night.
+// Returns their colour, in a how much of the pixel they cover, and in `depth` how far off the one
+// that covers most of it is. The ray has already come `gone` metres. `lens` 1 is the camera's own
+// ray; a reflection in the water passes `rough`, the metres it blurs for each metre travelled.
+// No stand further than `reach` metres to the side of the ray is looked at: none shows from there.
+vec4 stands(vec3 ro, vec3 rd, float far, float pixel, float gone, float lens, float rough, float reach, out float depth) {
+    float slant = inversesqrt(max(dot(rd.xz, rd.xz), 1e-6));    // metres along the ray for each metre over the ground
+    vec2 ahead = rd.xz * slant;                                  // the way the ray goes, seen from above
+    vec2 aside = vec2(-ahead.y, ahead.x);
     vec3 colour = vec3(0.0);
     float cover = 0.0;
+    depth = far;
     for (int i = 0; i < N; i++) {
         vec2 d = bulbs[i].xz - ro.xz;
-        float t = dot(d, rd.xz) * inv;
+        float off = -dot(d, aside);                                 // how far the ray passes to the side of it
+        if (abs(off) > reach) continue;
+        float t = dot(d, ahead) * slant;
         if (t <= 0.0 || t >= far) continue;
-        float fall = bulbs[i].y - 0.9 * BULB - (ro.y + t * rd.y);   // how far under the glass
-        if (fall < 0.0 || fall > bulbs[i].y) continue;
+        float y = ro.y + t * rd.y;
+        float fall = bulbs[i].y - 0.9 * BULB - y;                   // how far under the glass
+        float smear = rough * STREAK * t;                           // the water draws a reflection's end out
+        if (fall < -smear || fall > bulbs[i].y) continue;
         bool socket = fall < SOCKET_LENGTH;
         float body = socket ? SOCKET : ROD;
-        float miss = length(d - t * rd.xz);
         // Never thinner than a pixel. Out of focus it softens, but far less than the lens would have it:
         // a bulb must be seen to stand on something.
-        float width = max(body, 0.7 * pixel * t) + 0.3 * blur(t);
-        float c = (1.0 - smoothstep(0.5 * width, width, miss)) * min(1.0, body / width);
+        float fine = pixel * (t + gone);
+        float width = max(body, 0.7 * fine) + 0.3 * lens * blur(t) + rough * t;
+        float c = (1.0 - smoothstep(0.5 * width, width, abs(off))) * min(1.0, body / width);
+        if (smear > 0.0) c *= smoothstep(-smear, smear, fall);
+        if (c < (rough > 0.0 ? 0.03 : 0.01)) continue;
+        // Its face turns away to either side; one too thin to show that is lit as if flat.
+        float u = clamp(off / (0.8 * width), -1.0, 1.0) * smoothstep(0.5, 1.5, body / fine);
+        vec2 face = u * aside - sqrt(1.0 - u * u) * ahead;
+        vec3 n = vec3(face.x, 0.0, face.y);
+        // A reflection is too blurred to show which bulbs light a stand: there the room's light stands in for them.
+        vec3 gleam = vec3(0.0), lamps = 8.0 * room;
+        if (rough == 0.0) lamps = lamplight(vec3(bulbs[i].x, y, bulbs[i].z), n, rd, i, socket ? 24.0 : 12.0, gleam);
         vec3 metal = socket ? vec3(0.85, 0.58, 0.22) : vec3(0.75, 0.72, 0.68);
-        colour += c * metal * (glow[i] * 0.2 / (0.05 + fall) + room * 0.1 + 1.2 * moon());
-        cover = max(cover, c);
+        vec3 light = glow[i] * 0.2 / (0.05 + max(fall, 0.0)) + METAL.x * lamps + METAL.y * gleam + room * 0.04
+            + 1.5 * moon() * max(0.45 + 0.55 * dot(n, MOON), 0.0);
+        colour += c * metal * light;
+        if (c > cover) { cover = c; depth = t; }
     }
     return vec4(colour, cover);
 }
@@ -320,13 +403,18 @@ vec4 shade(Material m) {
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
         // The side of a wave that leans toward a bulb catches more of its light: GLINT times over, so a ring shows all the way round.
         vec3 mirrored = gather(p, r, 40.0, 0.0, GLOSS, STREAK, 1.0, vec3(-GLINT * sl.x, 1.0, -GLINT * sl.y), fallen);
+        // The stands stand in it: each one's reflection runs down from its foot, sharp there and lost further off.
+        float no_depth;
+        vec4 below = stands(p, r, 28.0, pixel, t, 0.0, GLOSS, 0.7, no_depth);
+        mirrored = mirrored * (1.0 - below.a) + below.rgb;
         // A little of the light that falls on it comes back out of the water itself.
         colour = fresnel * (mirrored + sky(r)) + 0.07 / PI * vec3(1.0, 0.85, 0.7) * fallen;
     } else {
         colour = sky(rd);
     }
 
-    vec4 rods = stands(eye, rd, t, pixel);
+    float rod_at;
+    vec4 rods = stands(eye, rd, t, pixel, 0.0, 1.0, 0.0, 0.2, rod_at);
     colour = colour * (1.0 - rods.a) + rods.rgb;
 
     // The haze is not even: slow wisps drift through it.
@@ -335,6 +423,8 @@ vec4 shade(Material m) {
 
     vec3 unused;
     vec3 air = gather(eye, rd, t, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused);
+    // A stand hides the lit air and the bulbs behind it: it stands dark against their glow.
+    if (rods.a > 0.02) air = mix(air, gather(eye, rd, rod_at + 0.3, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused), rods.a);
     if (rain > 0.0) air += min(air, vec3(0.6)) * (1.2 * streaks(s));      // rain shows only in lit air
     colour += air + embers(eye, rd, t) + dust(eye, rd, t, pixel);
     return vec4(colour, 1.0);

@@ -53,6 +53,7 @@ class Filament(kiln.App):
             across it from left to right, low to high, as on the keyboard.
         mute: No sound at all.
         preheat: The level every bulb rests at, 0 to 1.
+        rain: Whether it rains at the start.
         seed: Which scatter of the bulbs.
         at: Seconds played before the first frame is drawn.
         step: Seconds a frame; None takes the real time between frames.
@@ -69,6 +70,7 @@ class Filament(kiln.App):
         scattered: bool = True,
         mute: bool = False,
         preheat: float = REST,
+        rain: bool = True,
         seed: int = 7,
         at: float = 0.0,
         step: float | None = None,
@@ -85,7 +87,7 @@ class Filament(kiln.App):
         self.sounding: set[int] = set()  # the notes the piano holds
         self.step = step
         self.time = 0.0
-        self.rain = 0.0  # RAIN turns it on
+        self.rain = RAIN if rain else 0.0  # w turns it off and on
         self.drops: deque[tuple[int, float, float]] = deque(
             maxlen=RIPPLES
         )  # key, how hard, when; newest first
@@ -243,7 +245,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="a struck note also lights, dimly, the octaves and fifths the pedal or a held key leaves free (r in the window)",
     )
-    parser.add_argument("--rain", action="store_true", help="it rains on the water (w in the window)")
+    parser.add_argument(
+        "--no-rain",
+        dest="rain",
+        action="store_false",
+        help="a dry night: no rain on the water or in the lit air (w in the window)",
+    )
     parser.add_argument("--seed", type=int, default=7, help="which scatter of the bulbs (default 7)")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument(
@@ -280,11 +287,11 @@ def main(argv: list[str] | None = None) -> None:
             scattered=not args.ordered,
             mute=True,
             preheat=args.preheat,
+            rain=args.rain,
             seed=args.seed,
             at=args.at,
             step=STILL_STEP,
         )
-        app.rain = RAIN if args.rain else 0.0
         frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=args.size, background=0)
         args.still.parent.mkdir(parents=True, exist_ok=True)
         from PIL import Image
@@ -312,11 +319,11 @@ def main(argv: list[str] | None = None) -> None:
         scattered=not args.ordered,
         mute=args.mute,
         preheat=args.preheat,
+        rain=args.rain,
         seed=args.seed,
         at=args.at,
     )
     app.bulbs.resonance = RESONANCE if args.resonance else 0.0
-    app.rain = RAIN if args.rain else 0.0
     kiln.run(app, *args.size, title="filament", fullscreen=args.fullscreen, background=0)
 
 

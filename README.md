@@ -32,7 +32,7 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | `--mute` | No sound at all, not even the piece's. |
 | `--preheat LEVEL` | The level every bulb rests at, 0 to 1. Default 0: unplayed bulbs are out. 0.08 is a dull red point in each, which `p` turns on and off in the window. |
 | `--resonance` | Starts with resonance on (see `r` below). |
-| `--rain` | Starts with the rain on (see `w` below). |
+| `--no-rain` | Starts on a dry night: it rains unless this is given (see `w` below). |
 | `--seed N` | Which scatter of the bulbs over the floor. Default 7. |
 | `--fullscreen`, `--size WxH` | As they say. The window is 1280x720 unless `--size`. |
 | `--still PATH` | Renders to an image file instead of opening a window, with `--at` and `--size`. |
@@ -47,7 +47,7 @@ Keys in the window:
 | `p` | Turns the bulbs' resting glow off and on. |
 | `r` | Turns resonance on and off: a struck note also lights, dimly, the octaves and fifths that the pedal or a held key leaves free to sound. Off at the start. |
 | `d` | Turns the dust in the air near the brightest bulbs off and on. |
-| `w` | Turns the rain on and off: small rings all over the water, and streaks where a bulb lights the air. |
+| `w` | Turns the rain off and on: small rings all over the water, and streaks where a bulb lights the air. On at the start. |
 | `f` | Fullscreen on and off. |
 | `Esc` | Quits. |
 
@@ -66,7 +66,7 @@ While a note rings, its bulb fades as the string does: about ten seconds to a th
 | --- | --- |
 | `src/filament/bulbs.py` | `Bulbs`: the keys and the pedal to a level per bulb, 0 to 1 (what a dimmer would be sent), and the simulated filament that lags behind it. `scatter`: where the bulbs stand. |
 | `src/filament/scene.py` | `Scene`: the picture. A dimmed incandescent bulb is both darker and redder, which `emission` computes; `Look` holds the picture's settings. |
-| `src/filament/shaders/room.glsl` | The room, traced per pixel: dark water under a night sky and its reflections, the ring of ripples each struck key sends out, the stands, each bulb's glass, filament and brass socket, and its halo in the mist, through a lens that focuses where the light is. No walls. |
+| `src/filament/shaders/room.glsl` | The room, traced per pixel: dark water under a night sky and its reflections, the rain on it and in the lit air, the drop and the ring of ripples each struck key sends out, the stands and their reflections, each bulb's glass, filament and brass socket, lit by the bulbs round it, the steam off a lit bulb in the rain, and its halo in the mist, through a lens that focuses where the light is. No walls. |
 | `src/filament/shaders/grade.glsl` | The camera: lens flare, exposure, grain. |
 | `src/filament/demo.py` | `Player`: the piece that plays itself. |
 | `src/filament/midifile.py` | `FilePlayer`: a MIDI file as the same kind of performance (read with `mido`). |
