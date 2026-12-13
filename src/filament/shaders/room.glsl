@@ -8,7 +8,7 @@
 const int N = 88;
 const float PI = 3.14159265;
 const float BULB = 0.042;      // the glass's radius
-const float CORE = 0.017;      // the radius of the glow round the filament, inside the glass
+const vec2 FIL = vec2(0.022, 0.006);  // the filament: half its width and half its height, a short bar across the bulb
 const float ROD = 0.015;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
@@ -40,6 +40,8 @@ uniform float rain;            // 0 none to 1 heavy
 uniform int moted;             // how many there are
 uniform float swell;           // the slope of the water's own slow waves
 uniform float night;           // the night sky's light at the horizon
+
+float PIXEL;                    // a pixel's width a metre away: shade() sets it before anything is drawn
 
 float rand3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 
@@ -151,6 +153,19 @@ float blur(float dist) { return bokeh * abs(dist - focus) / focus; }
 // A disc of radius sqrt(r2) with a soft edge, that holds one unit of light; h2 is the squared distance from its middle.
 float disc(float h2, float r2) { return (1.0 - smoothstep(0.64 * r2, r2, h2)) / (2.576 * r2); }
 
+// The night's light on things: a little, and cold.
+vec3 moon() { return night * vec3(0.75, 0.95, 1.4); }
+
+// The filament, a short bar across the bulb, `ex` across and sqrt(`ey2`) up from its middle, `b`
+// metres away and blurred by `c`: 1 inside it, 0 outside. `area` gets its size as drawn, which is
+// never thinner than half a pixel.
+float coil(float ex, float ey2, float b, float c, out float area) {
+    float m2 = c * c + 0.25 * PIXEL * PIXEL * b * b;
+    float ax = FIL.x * FIL.x + m2, ay = FIL.y * FIL.y + m2;
+    area = 2.576 * sqrt(ax * ay);
+    return 1.0 - smoothstep(0.64, 1.0, ex * ex / ax + ey2 / ay);
+}
+
 // What a ray from `ro` along `rd` sees of the lit bulbs before it has gone `far` metres: each
 // glass, and each bulb's light scattered by the haze along the way (the light falls off as
 // 1/d^2 from the bulb, summed along the ray in closed form; `wisp` scales it). With `lens` 1 it
@@ -180,10 +195,14 @@ vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch,
         vec3 warmth = mix(vec3(1.0), vec3(1.0, 0.7, 0.42), smoothstep(0.0, 2.5, h));
         float glass = 0.0;
         if (b > 0.0 && b < far) {
-            float q = h2 / r2;
-            glass = lens > 0.0
-                ? 0.85 * disc(h2, CORE * CORE + c * c) + 0.15 * disc(h2, BULB * BULB + c * c)
-                : exp(-q * q) / (2.784 * r2 * stretch);
+            if (lens > 0.0) {
+                float area;
+                float hot = coil(ex, dot(e, e) - ex * ex, b, c, area);
+                glass = 0.85 * hot / area + 0.15 * disc(h2, BULB * BULB + c * c);
+            } else {
+                float q = h2 / r2;
+                glass = exp(-q * q) / (2.784 * r2 * stretch);
+            }
         }
         float thick = 1.3;
         float shaped = lens * clamp((20.0 - float(i)) / 8.0, 0.0, 1.0);       // only the brightest get a shape of their own
@@ -198,18 +217,31 @@ vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch,
     return seen;
 }
 
-// The bulbs that throw no light on the room: the glass, faintly, in the light of the others, so a
-// stand is seen to carry a bulb; and the dull point of a filament going out or coming on.
+// Every bulb as a thing: its glass, which shows most at its edge and carries a small shine, and its
+// filament, in the night's light and the light of the other bulbs, so that a bulb is there to see
+// when nothing is played. And for the bulbs that throw no light on the room, the dull glow of a
+// filament going out or coming on.
 vec3 embers(vec3 ro, vec3 rd, float far) {
     vec3 seen = vec3(0.0);
-    for (int i = lit; i < N; i++) {
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), rd));
+    vec3 over = cross(rd, right);
+    vec3 lit_by = moon() + 0.5 * room;
+    for (int i = 0; i < N; i++) {
         vec3 d = bulbs[i].xyz - ro;
         float b = dot(d, rd);
-        float h2 = dot(d, d) - b * b;
+        if (b <= 0.0 || b >= far) continue;
+        vec3 e = d - b * rd;
+        float h2 = dot(e, e);
         float c = blur(b);
         float g2 = BULB * BULB + c * c;
-        if (b <= 0.0 || b >= far || h2 >= g2) continue;
-        seen += 0.5 * room * (1.0 - smoothstep(0.2 * g2, g2, h2)) * (BULB * BULB / g2) + core[i] * disc(h2, CORE * CORE + c * c);
+        if (h2 >= g2) continue;
+        float ex = dot(e, right), ey = dot(e, over);
+        float rr = h2 / g2, thin = BULB * BULB / g2, area;
+        float wire = coil(ex, ey * ey, b, c, area);
+        vec2 from_shine = vec2(-ex, -ey) / sqrt(g2) - vec2(-0.35, 0.4);
+        float glass = (1.0 - smoothstep(0.75, 1.0, rr)) * (2.5 * (0.08 + 0.92 * rr * rr) + 9.0 * exp(-dot(from_shine, from_shine) / 0.02));
+        seen += lit_by * (thin * glass + 8.0 * wire * 2.576 * FIL.x * FIL.y / area);
+        if (i >= lit) seen += core[i] * wire / area;
     }
     return seen;
 }
@@ -257,7 +289,7 @@ vec4 stands(vec3 ro, vec3 rd, float far, float pixel) {
         float width = max(body, 0.7 * pixel * t) + 0.3 * blur(t);
         float c = (1.0 - smoothstep(0.5 * width, width, miss)) * min(1.0, body / width);
         vec3 metal = socket ? vec3(0.85, 0.58, 0.22) : vec3(0.75, 0.72, 0.68);
-        colour += c * metal * (glow[i] * 0.2 / (0.05 + fall) + room * 0.1);
+        colour += c * metal * (glow[i] * 0.2 / (0.05 + fall) + room * 0.1 + 1.2 * moon());
         cover = max(cover, c);
     }
     return vec4(colour, cover);
@@ -270,6 +302,7 @@ vec4 shade(Material m) {
     vec3 up = cross(fwd, right);
     vec3 rd = normalize(zoom * fwd + 2.0 * (s.x * right - s.y * up));
     float pixel = 2.0 / (zoom * m.resolution.y);              // a pixel's width, a metre away
+    PIXEL = pixel;
 
     // The water, or past it the sky.
     bool on_floor = rd.y < -1e-5;
