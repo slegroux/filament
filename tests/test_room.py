@@ -1,11 +1,15 @@
 """The room on screen: a struck key lights the picture, from the app and from a MIDI input."""
 
+import shutil
+
 import kiln.testing
 import numpy as np
 import pytest
 
 from filament.__main__ import Filament
 from filament.bulbs import LOW
+from filament.film import film
+from filament.midifile import LEAD, FilePlayer, Take
 
 SIZE = (320, 180)
 
@@ -59,3 +63,30 @@ def test_space_plays_the_piece_only_when_the_room_was_asked_for_one():
     assert playing.player is None
     playing.key_pressed(ord(" "))
     assert playing.player is not None
+
+
+def test_a_take_is_played_back_as_it_was_played(tmp_path):
+    take = Take(tmp_path / "takes" / "one.mid")
+    take.add(7.25, "pedal", value=1.0)  # the pedal goes down before the first note
+    take.add(7.5, "on", 60, 0.5)
+    take.add(8.0, "off", 60)
+    take.add(8.125, "on", 72, 1.0)
+    take.save()
+    played = [
+        (round(when, 3), kind, note, round(value, 2))
+        for when, kind, note, value in FilePlayer(take.path).events
+    ]
+    assert played == [
+        (LEAD - 0.25, "pedal", 0, 1.0),
+        (LEAD, "on", 60, 0.5),
+        (LEAD + 0.5, "off", 60, 0.0),
+        (LEAD + 0.625, "on", 72, 1.0),
+    ]
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="a film needs ffmpeg")
+def test_a_film_of_the_room_is_written(tmp_path):
+    app = Filament(demo=True, mute=True, step=1 / 60)
+    film(app, tmp_path / "films" / "room.mp4", seconds=0.2, size=(161, 90))  # an odd width is padded
+    assert (tmp_path / "films" / "room.mp4").stat().st_size > 1000

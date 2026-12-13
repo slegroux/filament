@@ -10,6 +10,7 @@ from .demo import Event
 
 LEAD = 0.5  # seconds before the file's first note
 TAIL = 4.0  # seconds after its last event before it starts again
+TICKS = 960  # a saved take's ticks to a beat, at 120 beats a minute: about half a millisecond each
 
 
 class FilePlayer:
@@ -61,3 +62,50 @@ class FilePlayer:
             self.time, self._next = 0.0, 0
             played.append(("clear", 0, 0.0))
         return played
+
+
+class Take:
+    """What a MIDI input played, kept with its timing and saved as a standard MIDI file that
+    ``FilePlayer`` plays back as it was played.
+
+    Args:
+        path: The ``.mid`` file to write.
+
+    Attributes:
+        events: When (seconds), what (``"on"``, ``"off"`` or ``"pedal"``), which note and how hard or
+            how far down (0 to 1), for everything added so far.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self.events: list[tuple[float, str, int, float]] = []
+        self._saved = 0  # how many of them the file holds
+
+    def add(self, when: float, kind: str, note: int = 0, value: float = 0.0) -> None:
+        """Keeps one event: ``kind`` is ``"on"``, ``"off"`` or ``"pedal"``, ``when`` its time in seconds."""
+        self.events.append((when, kind, note, value))
+
+    def save(self) -> None:
+        """Writes the whole take so far to the file. Does nothing when nothing was added since the last save."""
+        if len(self.events) == self._saved:
+            return
+        file, track = mido.MidiFile(ticks_per_beat=TICKS), mido.MidiTrack()
+        file.tracks.append(track)
+        track.append(mido.MetaMessage("set_tempo", tempo=500_000, time=0))  # 120 beats a minute
+        events = sorted(self.events, key=lambda event: event[0])
+        start, last = events[0][0], 0
+        for when, kind, note, value in events:
+            tick = round((when - start) * 2 * TICKS)
+            if kind == "on":
+                message = mido.Message("note_on", note=note, velocity=max(1, round(value * 127)))
+            elif kind == "off":
+                message = mido.Message("note_off", note=note, velocity=0)
+            else:
+                message = mido.Message("control_change", control=64, value=round(value * 127))
+            track.append(message.copy(time=tick - last))
+            last = tick
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        unfinished = self.path.with_name(self.path.name + ".part")
+        file.save(str(unfinished))
+        unfinished.replace(self.path)  # the file is never seen half written
+        self._saved = len(self.events)

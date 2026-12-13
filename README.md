@@ -36,6 +36,8 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | `--seed N` | Which scatter of the bulbs over the floor. Default 7. |
 | `--fullscreen`, `--size WxH` | As they say. The window is 1280x720 unless `--size`. |
 | `--still PATH` | Renders to an image file instead of opening a window, with `--at` and `--size`. |
+| `--record PATH` | Saves what the MIDI inputs play to this MIDI file, as it was played (notes and pedal), to film it later. |
+| `--film PATH` | Renders the piece or the `--file` to a video file (`.mp4`) instead of opening a window, with `--seconds`, `--audio` and `--audio-lead`: see Filming it. |
 | `--at SECONDS` | Starts this far into the piece. |
 
 Keys in the window:
@@ -70,6 +72,17 @@ A clip in Live plays the room through the IAC Driver, macOS's own MIDI cable bet
 
 If the IAC Driver is also on as an input, a track that listens to "All Ins" hears its own notes come back and sends them out again, for ever: thousands of messages a second, and the room flickers instead of following the music. Turning the input port's **Track** off, or giving that track one named input, ends it.
 
+## Filming it
+
+A film is drawn frame by frame, not captured from the screen, so it never stutters; it needs `ffmpeg` (`brew install ffmpeg`).
+
+```sh
+uv run filament --input IAC --record midi/take.mid       # play; the take is saved as you go, and when the window closes
+uv run filament --file midi/take.mid --film out/take.mp4 --audio take.wav
+```
+
+The film is 1920x1080 at 60 frames a second unless `--size`, and runs to the end of the MIDI file and through its last notes' fading (or `--seconds N`; 60 for the piece that plays itself). Picture and sound fade out over its last second. The sound is whatever played the notes, recorded or exported apart (from Ableton Live: Export Audio/Video). The first note is lit half a second into the film; `--audio-lead SECONDS` says how far into the sound file that note sounds (default 0: the file starts on it), and the sound is moved to meet the light.
+
 ## How it is made
 
 | File | Holds |
@@ -79,7 +92,8 @@ If the IAC Driver is also on as an input, a track that listens to "All Ins" hear
 | `src/filament/shaders/room.glsl` | The room, traced per pixel: dark water under a night sky and its reflections, the rain on it and in the lit air, the drop and the ring of ripples each struck key sends out, the stands and their reflections, each bulb's glass, filament and brass socket, lit by the bulbs round it, the steam off a lit bulb in the rain, and its halo in the mist, through a lens that focuses where the light is. No walls. |
 | `src/filament/shaders/grade.glsl` | The camera: lens flare, exposure, grain. |
 | `src/filament/demo.py` | `Player`: the piece that plays itself. |
-| `src/filament/midifile.py` | `FilePlayer`: a MIDI file as the same kind of performance (read with `mido`). |
+| `src/filament/film.py` | `film`: the room rendered to a video file through ffmpeg. |
+| `src/filament/midifile.py` | `FilePlayer`: a MIDI file as the same kind of performance (read with `mido`). `Take`: what a MIDI input played, saved as such a file. |
 | `src/filament/sound.py` | `Piano`: the soft piano voice the piece is heard on. `Remote`: a MIDI output that sounds it instead. |
 | `src/filament/__main__.py` | The app and its options. |
 

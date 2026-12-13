@@ -9,6 +9,8 @@
     uv run filament --sound          a soft piano sounds for what the MIDI input plays
     uv run filament --fullscreen     for a projector
     uv run filament --demo --at 40 --still out/40s.png    the picture 40 seconds into the piece, to a file
+    uv run filament --record midi/take.mid                saves what is played, to film it later
+    uv run filament --file midi/take.mid --film out/take.mp4 --audio take.wav    a film of it, with its sound
 
 Each key of the piano (MIDI notes 21 to 108) lights one bulb, as bright as the key is hit; the
 light fades as the note does, and the sustain pedal (controller 64) holds it. Keys in the
@@ -30,7 +32,8 @@ import numpy as np
 
 from .bulbs import LOW, PREHEAT, RESONANCE, REST, Bulbs, scatter
 from .demo import Player
-from .midifile import FilePlayer
+from .film import film
+from .midifile import TAIL, FilePlayer, Take
 from .scene import RIPPLES, Scene
 from .sound import Piano, Remote
 
@@ -39,6 +42,8 @@ TRACE_ROWS = 1080  # the room is traced at the window's own pixels, up to this m
 RAIN = 0.6  # how hard it rains when it does, 0 to 1
 RIPPLE_LIFE = 9.0  # seconds a ripple is drawn for
 STILL_STEP = 1 / 60  # seconds a frame, when rendering to a file
+TAKE_EVERY = 2.0  # seconds between writes of a take being recorded
+FILM_SECONDS = 60.0  # a film of the piece that plays itself, unless --seconds
 
 
 class Filament(kiln.App):
@@ -57,6 +62,7 @@ class Filament(kiln.App):
         mute: No sound at all.
         preheat: The level every bulb rests at, 0 to 1.
         rain: Whether it rains at the start.
+        record: A MIDI file that what the MIDI inputs play is saved to, as it was played.
         seed: Which scatter of the bulbs.
         at: Seconds played before the first frame is drawn.
         step: Seconds a frame; None takes the real time between frames.
@@ -74,6 +80,7 @@ class Filament(kiln.App):
         mute: bool = False,
         preheat: float = REST,
         rain: bool = True,
+        record: Path | None = None,
         seed: int = 7,
         at: float = 0.0,
         step: float | None = None,
@@ -94,6 +101,8 @@ class Filament(kiln.App):
         self.drops: deque[tuple[int, float, float]] = deque(
             maxlen=RIPPLES
         )  # key, how hard, when; newest first
+        self.take = Take(record) if record is not None else None
+        self.take_saved = 0.0  # when the take was last written to its file
         self.piece = demo  # only then does space stop and start it
         self.player = self.new_player() if demo else None
         for _ in range(round(at / STILL_STEP)):
@@ -110,6 +119,8 @@ class Filament(kiln.App):
         return FilePlayer(self.file) if self.file else Player(seed=3 + int(self.time * 1000) % 9973)
 
     def exit(self) -> None:
+        if self.take is not None:
+            self.take.save()
         if self.piano is not None:  # no note is left sounding on another instrument
             for note in self.sounding:
                 self.piano.damp(note)
@@ -144,12 +155,20 @@ class Filament(kiln.App):
     def midi_received(self, message) -> None:
         if message.type == "note_on":
             self.play("on", message.note, message.value, self.sound)
+            self.keep(message.time, "on", message.note, message.value)
         elif message.type == "note_off":
             self.play("off", message.note)
+            self.keep(message.time, "off", message.note)
         elif message.type == "control_change" and message.control == 64:
             self.play("pedal", value=message.value)
+            self.keep(message.time, "pedal", value=message.value)
         elif message.type == "control_change" and message.control in (120, 123):
             self.play("clear")
+
+    def keep(self, when: float, kind: str, note: int = 0, value: float = 0.0) -> None:
+        """Adds an event a MIDI input played to the take, when one is being recorded."""
+        if self.take is not None:
+            self.take.add(when, kind, note, value)
 
     def advance(self, dt: float, quiet: bool = False) -> None:
         """Lets ``dt`` seconds pass; ``quiet`` keeps the piece's notes from sounding."""
@@ -161,6 +180,9 @@ class Filament(kiln.App):
 
     def update(self) -> None:
         self.advance(self.step if self.step is not None else min(kiln.clock.dt, MAX_DT))
+        if self.take is not None and self.time - self.take_saved > TAKE_EVERY:
+            self.take.save()  # the take outlives a window that is killed, not closed
+            self.take_saved = self.time
 
     def draw(self) -> None:
         heat = self.bulbs.heat
@@ -263,9 +285,36 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--size",
         type=parse_size,
-        default=(1280, 720),
         metavar="WxH",
-        help="the window's size (default 1280x720)",
+        help="the window's size (default 1280x720), or a film's (default 1920x1080)",
+    )
+    parser.add_argument(
+        "--record",
+        type=Path,
+        metavar="PATH",
+        help="save what the MIDI inputs play to this MIDI file, as played, to film it later with --file and --film",
+    )
+    parser.add_argument(
+        "--film",
+        type=Path,
+        metavar="PATH",
+        help="render the piece or the --file to a video file (.mp4) instead of opening a window; needs ffmpeg",
+    )
+    parser.add_argument(
+        "--seconds",
+        type=float,
+        metavar="N",
+        help=f"with --film: how long the film is (default: the --file and its last notes' fading, or {FILM_SECONDS:g})",
+    )
+    parser.add_argument(
+        "--audio", type=Path, metavar="PATH", help="with --film: a sound file to lay under the picture"
+    )
+    parser.add_argument(
+        "--audio-lead",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="with --audio: how far into the sound file the first note sounds (default 0)",
     )
     parser.add_argument(
         "--still", type=Path, metavar="PATH", help="render to an image file instead of opening a window"
@@ -282,12 +331,15 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.file is not None and not args.file.is_file():
         parser.error(f"--file: no such file: {args.file}")
+    if args.audio is not None and not args.audio.is_file():
+        parser.error(f"--audio: no such file: {args.audio}")
+    size = args.size or ((1920, 1080) if args.film is not None else (1280, 720))
 
     names = tuple(kiln.midi.inputs())
     if args.list:
         print("\n".join(names) if names else "no MIDI input found")
         return
-    if args.still is not None:
+    if args.still is not None or args.film is not None:
         app = Filament(
             demo=True,
             file=args.file,
@@ -299,7 +351,16 @@ def main(argv: list[str] | None = None) -> None:
             at=args.at,
             step=STILL_STEP,
         )
-        frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=args.size, background=0)
+        app.bulbs.resonance = RESONANCE if args.resonance else 0.0
+        if args.film is not None:
+            # A file is filmed to its end and through its last notes' fading, where it would start again.
+            whole = app.player.length + TAIL if args.file is not None else FILM_SECONDS + args.at
+            seconds = args.seconds if args.seconds is not None else max(whole - args.at, 1.0)
+            print(f"filament: filming {seconds:.0f} seconds to {args.film}", flush=True)
+            film(app, args.film, seconds, size, args.audio, args.audio_lead)
+            print(f"filament: wrote {args.film}")
+            return
+        frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=size, background=0)
         args.still.parent.mkdir(parents=True, exist_ok=True)
         from PIL import Image
 
@@ -327,11 +388,14 @@ def main(argv: list[str] | None = None) -> None:
         mute=args.mute,
         preheat=args.preheat,
         rain=args.rain,
+        record=args.record,
         seed=args.seed,
         at=args.at,
     )
+    if args.record is not None:
+        print(f"filament: saving what it hears to {args.record}")
     app.bulbs.resonance = RESONANCE if args.resonance else 0.0
-    kiln.run(app, *args.size, title="filament", fullscreen=args.fullscreen, background=0)
+    kiln.run(app, *size, title="filament", fullscreen=args.fullscreen, background=0)
 
 
 if __name__ == "__main__":
