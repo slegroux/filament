@@ -1,5 +1,5 @@
-// Filament's room, traced per pixel: a dark glossy floor, a panelled wall behind, and 88
-// bulbs on thin stands in a light haze.
+// Filament's room, traced per pixel: a dark glossy floor that runs off into the dark, and 88
+// bulbs on thin stands in a light haze. There are no walls.
 //
 // Lengths are metres: x across the room, y up, z away from the audience. The colour written
 // is linear light, far brighter than 1 at a filament: grade.glsl brings it to the screen.
@@ -8,7 +8,7 @@ const int N = 88;
 const float PI = 3.14159265;
 const float BULB = 0.035;      // the glass's radius
 const float ROD = 0.014;       // a stand's radius
-const float WALL = 9.5;        // the back wall's z
+const float REACH = 80.0;      // metres: past this the floor is lost in the dark
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
 const float GLOSS = 0.025;     // the floor's blur: metres per metre a reflection has travelled
 const float STREAK = 7.0;      // how much longer than wide the floor draws a reflection
@@ -73,17 +73,6 @@ vec3 embers(vec3 ro, vec3 rd, float far) {
     return seen;
 }
 
-// The light falling on a surface at `p` that faces `n`.
-vec3 falling(vec3 p, vec3 n) {
-    vec3 fallen = vec3(0.0);
-    for (int i = 0; i < lit; i++) {
-        vec3 d = bulbs[i].xyz - p;
-        float d2 = dot(d, d);
-        fallen += glow[i] * max(dot(d, n), 0.0) / (d2 * sqrt(d2) + 1e-4);
-    }
-    return fallen;
-}
-
 // The stands: a thin rod from the floor to each bulb, lit from above by its own bulb.
 // Returns the rods' colour, and in a how much of the pixel they cover.
 vec4 stands(vec3 ro, vec3 rd, float far, float pixel) {
@@ -113,14 +102,9 @@ vec4 shade(Material m) {
     vec3 rd = normalize(zoom * fwd + 2.0 * (s.x * right - s.y * up));
     float pixel = 2.0 / (zoom * m.resolution.y);              // a pixel's width, a metre away
 
-    // The floor or the wall, whichever the ray reaches first.
-    float t = rd.y < 0.0 ? -eye.y / rd.y : 1e5;
-    bool on_floor = true;
-    if (rd.z > 0.0 && (WALL - eye.z) / rd.z < t) {
-        t = (WALL - eye.z) / rd.z;
-        on_floor = false;
-    }
-    t = min(t, 80.0);
+    // The floor, or past it the dark.
+    bool on_floor = rd.y < 0.0 && -eye.y / rd.y < REACH;
+    float t = on_floor ? -eye.y / rd.y : REACH;
     vec3 p = eye + t * rd;
     vec3 colour, fallen;
 
@@ -135,13 +119,9 @@ vec4 shade(Material m) {
         float lit_fleck = step(0.994, fleck) * (0.55 + 0.45 * sin(clock * (0.7 + 2.5 * fract(fleck * 57.0)) + fleck * 700.0));
         lit_fleck *= clamp(cell * -rd.y / (pixel * t), 0.0, 1.0);        // gone once smaller than a pixel
         colour = 0.14 / PI * vec3(1.0, 0.93, 0.85) * (fallen + room) + 10.0 * lit_fleck * fallen + fresnel * mirrored;
+        colour *= 1.0 - smoothstep(0.5 * REACH, REACH, t);                 // and fades out toward the horizon
     } else {
-        // The wall: rows of panels with dark joints.
-        vec2 g = p.xy / vec2(1.2, 0.6) + vec2(0.5 * floor(p.y / 0.6), 0.0);
-        vec2 f = abs(fract(g) - 0.5);
-        float joint = max(smoothstep(0.488, 0.497, f.x), smoothstep(0.476, 0.494, f.y));
-        float panel = 0.75 + 0.5 * rand2(floor(g));
-        colour = 0.35 / PI * vec3(1.0, 0.9, 0.8) * panel * (1.0 - 0.7 * joint) * (falling(p, vec3(0.0, 0.0, -1.0)) + room);
+        colour = vec3(0.0);
     }
 
     vec4 rods = stands(eye, rd, t, pixel);

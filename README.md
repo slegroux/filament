@@ -61,7 +61,7 @@ While a note rings, its bulb fades as the string does: about ten seconds to a th
 | --- | --- |
 | `src/filament/bulbs.py` | `Bulbs`: the keys and the pedal to a level per bulb, 0 to 1 (what a dimmer would be sent), and the simulated filament that lags behind it. `scatter`: where the bulbs stand. |
 | `src/filament/scene.py` | `Scene`: the picture. A dimmed incandescent bulb is both darker and redder, which `emission` computes; `Look` holds the picture's settings. |
-| `src/filament/shaders/room.glsl` | The room, traced per pixel: the floor and its reflections, the wall, the stands, each bulb's glass and its halo in the haze. |
+| `src/filament/shaders/room.glsl` | The room, traced per pixel: the floor and its reflections, the stands, each bulb's glass and its halo in the haze. No walls: the floor runs off into the dark. |
 | `src/filament/shaders/grade.glsl` | The camera: lens flare, exposure, grain. |
 | `src/filament/demo.py` | `Player`: the piece that plays itself. |
 | `src/filament/midifile.py` | `FilePlayer`: a MIDI file as the same kind of performance (read with `mido`). |
