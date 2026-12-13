@@ -34,7 +34,7 @@ uniform float clock;           // seconds: the mist drifts and the water moves
 uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, its ring's radius now and its width
 uniform float steep[24];       // and how steep the ring is now
 uniform int dropped;           // how many ripples are still spreading: the first `dropped` of the list
-uniform vec4 motes[144];       // specks in the air: x, y, z of each falling drop and each mote of dust; w is unused
+uniform vec4 motes[144];       // specks in the air: x, y, z of each falling drop and each mote of dust; w is half a drop's streak
 uniform vec3 mote_light[144];  // the light each one catches from its bulb
 uniform float rain;            // 0 none to 1 heavy
 uniform int moted;             // how many there are
@@ -214,19 +214,25 @@ vec3 embers(vec3 ro, vec3 rd, float far) {
     return seen;
 }
 
-// Dust in the air near the brightest bulbs: each mote a speck in its bulb's light. One out of
-// focus spreads so thin that it is not seen.
+// The specks in the air: dust near the brightest bulbs, each mote catching its bulb's light, and the
+// drop a struck bulb lets fall, a thin streak as long as it falls while the shutter is open. One
+// out of focus spreads so thin that it is not seen.
 vec3 dust(vec3 ro, vec3 rd, float far, float pixel) {
     vec3 seen = vec3(0.0);
+    vec3 u = vec3(0.0, 1.0, 0.0) - rd * rd.y;                           // up, as the ray sees it
+    float uu = dot(u, u);
     for (int i = 0; i < moted; i++) {
         vec3 d = motes[i].xyz - ro;
         float b = dot(d, rd);
         if (b <= 0.0 || b >= far) continue;
         float c = blur(b), small = 0.8 * pixel * b;
         float r2 = small * small + c * c;
-        float h2 = dot(d, d) - b * b;
+        vec3 e = d - b * rd;
+        float half_length = motes[i].w;
+        e += clamp(-dot(e, u) / uu, -half_length, half_length) * u;       // to the nearest point of the streak
+        float h2 = dot(e, e);
         if (h2 >= r2) continue;
-        seen += mote_light[i] * disc(h2, r2);
+        seen += mote_light[i] * disc(h2, r2) / (1.0 + 1.27 * half_length / sqrt(r2));
     }
     return seen;
 }

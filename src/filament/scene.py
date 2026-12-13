@@ -29,7 +29,9 @@ LOOK_AT = (0.0, 0.9, -2.5)  # aimed so the field fills the frame, with room abov
 DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
 MOTES = 144  # the most specks drawn: falling drops first, then dust
 MOTES_EACH = 3  # round each of the brightest bulbs
-DROP = 5e-3  # square metres: how much of its bulb's light a falling drop sends on
+DROP = 7e-4  # how much of its bulb's light a falling drop glints with
+SHUTTER = 1 / 50  # seconds: a falling drop is drawn as long as it falls in this time
+SPLASH = 0.2  # seconds the droplets a landing drop throws up are in the air
 DRIP = 0.05  # metres under a bulb's middle that its drop lets go
 GRAVITY = 9.81
 MOTE = 1e-4  # square metres: how much of its bulb's light a mote sends on
@@ -120,6 +122,7 @@ class Scene:
         # A drop lets go at the glass's edge, on a side of its own, so it falls clear of the stand.
         side = np.random.default_rng(19).uniform(0.0, 2 * math.pi, len(layout.x))
         self.drip_from = 0.045 * np.column_stack([np.cos(side), np.sin(side)])
+        self.splash = side * 7.0  # which way each bulb's splash is thrown
         self.ring_width = np.random.default_rng(17).uniform(
             0.8, 1.25, len(layout.x)
         )  # no two bulbs' rings alike
@@ -178,21 +181,27 @@ class Scene:
         motes, caught, count = np.zeros((MOTES, 4)), np.zeros((MOTES, 3)), 0
         for place, strength, age in list(drops)[:RIPPLES]:
             x, y, z = self.places[place, :3]
+            x, z = x + self.drip_from[place, 0], z + self.drip_from[place, 1]
             height = y - DRIP  # a struck bulb lets a drop go from under its glass
             fall = math.sqrt(2 * height / GRAVITY)  # seconds until it lands
+            # Water only glints: a little of its bulb's light, paler than the bulb.
+            glint = (0.65 * glow[place] + 0.35 * glow[place].mean()) * (look.drip * DROP)
             if age < fall:
-                # Still in the air: three specks along the last sixtieth of a second of its fall, in its bulb's light.
-                for back in (0.0, 1 / 180, 1 / 90):
-                    fallen = 0.5 * GRAVITY * max(age - back, 0.0) ** 2
-                    motes[count, :3] = (
-                        x + self.drip_from[place, 0],
-                        height - fallen,
-                        z + self.drip_from[place, 1],
-                    )
-                    caught[count] = glow[place] * (look.drip * DROP / 3 / ((fallen + DRIP) ** 2 + 0.05))
-                    count += 1
+                # Still in the air: a thin streak as long as it falls while the shutter is open.
+                fallen = 0.5 * GRAVITY * age**2
+                motes[count] = x, height - fallen, z, max(0.5 * GRAVITY * age * SHUTTER, 0.004)
+                caught[count] = glint / (fallen + DRIP + 0.25)
+                count += 1
                 continue
             age -= fall  # the ring starts where and when the drop lands
+            if age < SPLASH:
+                # It throws up three droplets, which fall back.
+                for k in range(3):
+                    angle, out = self.splash[place] + 2.1 * k, 0.3 * age
+                    up = max(1.0 * age - 0.5 * GRAVITY * age**2, 0.0)
+                    motes[count] = x + out * math.cos(angle), up, z + out * math.sin(angle), 0.004
+                    caught[count] = 0.6 * glint / (y + 0.25)
+                    count += 1
             width = (RIPPLE_WIDTH[0] + RIPPLE_WIDTH[1] * age) * self.ring_width[place]
             rings[landed] = x, z, RIPPLE_SPEED * age, width
             steep[landed] = look.ripple * strength * math.exp(-age / RIPPLE_FADE)
