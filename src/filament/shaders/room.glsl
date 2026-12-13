@@ -13,7 +13,6 @@ const float ROD = 0.012;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
 const float FAR = 4.0e4;       // metres: as far as a ray is followed; the water runs to the horizon
-const float WAVE_SPEED = 0.7;  // metres a second a ripple's ring travels
 const float MIST = 0.6;        // metres up the mist over the water thins to a third
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
 const float GLOSS = 0.025;     // the blur of the water's finest wavelets: metres per metre a reflection has travelled
@@ -31,7 +30,8 @@ uniform float haze;            // how much of a bulb's light a metre of air send
 uniform float focus;           // metres from the lens to what is sharp
 uniform float bokeh;           // metres of blur a thing gets when it is a whole focus distance off
 uniform float clock;           // seconds: the mist drifts and the water moves
-uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, seconds since, and its slope now
+uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, its ring's radius now and its width
+uniform float steep[24];       // and how steep the ring is now
 uniform int dropped;           // how many ripples are still spreading: the first `dropped` of the list
 uniform vec4 motes[96];        // dust: x, y, z of each mote near the brightest bulbs; w is unused
 uniform vec3 mote_light[96];   // the light each one catches from its bulb
@@ -89,15 +89,16 @@ vec2 slope(vec2 p, float grain) {
         + fade(0.43, grain) * (lean(TURN * p * 2.3 + clock * vec2(-0.09, 0.06)) * TURN)
         + 0.7 * fade(0.21, grain) * (TURN * lean(p * TURN * 4.7 + clock * vec2(0.05, -0.13))));
     for (int i = 0; i < dropped; i++) {
+        // A ring is one swell and its trough. It is wider the further it has gone, and no two bulbs'
+        // are the same width, so that many rings at once do not add up to even stripes.
         vec2 d = p - drops[i].xy;
-        float r = length(d) + 1e-4;
-        float age = drops[i].z;
-        // A ring is one swell and its trough, wider the further it has gone, and no two bulbs' are
-        // the same width: many rings at once must not add up to even stripes.
-        float wide = (0.22 + 0.1 * age) * (0.8 + 0.45 * fract(sin(dot(drops[i].xy, vec2(12.9898, 78.233))) * 43758.5453));
-        float x = (r - WAVE_SPEED * age) / wide;
-        if (abs(x) > 2.2) continue;
-        s += d / r * (drops[i].w * fade(2.0 * wide, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + 2.0 * r));
+        float d2 = dot(d, d);
+        float reach = 2.2 * drops[i].w;
+        float inner = max(drops[i].z - reach, 0.0), outer = drops[i].z + reach;
+        if (d2 < inner * inner || d2 > outer * outer) continue;
+        float r = sqrt(d2) + 1e-4;
+        float x = (r - drops[i].z) / drops[i].w;
+        s += d / r * (steep[i] * fade(2.0 * drops[i].w, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + 2.0 * r));
     }
     return s;
 }

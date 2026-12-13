@@ -31,6 +31,11 @@ MOTES = 96  # the most motes of dust drawn
 MOTES_EACH = 3  # round each of the brightest bulbs
 MOTE = 1e-4  # square metres: how much of its bulb's light a mote sends on
 RIPPLES = 24  # the most ripples the water carries at once
+RIPPLE_SPEED = 0.7  # metres a second a ripple's ring travels
+RIPPLE_WIDTH = (
+    0.22,
+    0.1,
+)  # metres from a ring's swell to its trough when it starts, and how much more a second
 RIPPLE_FADE = 2.0  # seconds a ripple takes to fall to a third
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
 
@@ -105,6 +110,9 @@ class Scene:
         # No two bulbs are quite alike: each gives up to an eighth more or less light.
         self.gain = np.random.default_rng(11).uniform(0.875, 1.125, len(layout.x))
         self.focus = self.look.focus
+        self.ring_width = np.random.default_rng(17).uniform(
+            0.8, 1.25, len(layout.x)
+        )  # no two bulbs' rings alike
         # Each bulb's motes wander round it, every one on a slow path of its own.
         dust = np.random.default_rng(13)
         shape = (len(layout.x), MOTES_EACH, 3)
@@ -156,15 +164,12 @@ class Scene:
             self.focus = target + (self.focus - target) * lag
         self.rendered = time
         room["focus"], room["bokeh"] = self.focus, look.bokeh
-        rings = np.zeros((RIPPLES, 4))
+        rings, steep = np.zeros((RIPPLES, 4)), np.zeros(RIPPLES)
         for i, (place, strength, age) in enumerate(list(drops)[:RIPPLES]):
-            rings[i] = (
-                self.places[place, 0],
-                self.places[place, 2],
-                age,
-                look.ripple * strength * math.exp(-age / RIPPLE_FADE),
-            )
-        room["drops"], room["dropped"] = rings, min(len(drops), RIPPLES)
+            width = (RIPPLE_WIDTH[0] + RIPPLE_WIDTH[1] * age) * self.ring_width[place]
+            rings[i] = self.places[place, 0], self.places[place, 2], RIPPLE_SPEED * age, width
+            steep[i] = look.ripple * strength * math.exp(-age / RIPPLE_FADE)
+        room["drops"], room["steep"], room["dropped"] = rings, steep, min(len(drops), RIPPLES)
         room["swell"], room["night"] = look.swell, look.night
         motes, caught = np.zeros((MOTES, 4)), np.zeros((MOTES, 3))
         top = order[: min(lit, MOTES // MOTES_EACH)] if look.motes > 0 else order[:0]
