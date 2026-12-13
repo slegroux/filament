@@ -1,6 +1,6 @@
-// Filament's room, traced per pixel: a dark glossy floor that runs off into the dark, and 88
-// bulbs on thin stands in a drifting haze, seen through a lens that is sharp at one distance.
-// There are no walls.
+// Filament's room, traced per pixel: still dark water under a night sky, and 88 bulbs on thin
+// stands in the mist over it, seen through a lens that is sharp at one distance. Each struck
+// bulb sends a ring of ripples out over the water. There are no walls.
 //
 // Lengths are metres: x across the room, y up, z away from the audience. The colour written
 // is linear light, far brighter than 1 at a filament: grade.glsl brings it to the screen.
@@ -12,10 +12,13 @@ const float CORE = 0.017;      // the radius of the glow round the filament, ins
 const float ROD = 0.012;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
-const float REACH = 80.0;      // metres: past this the floor is lost in the dark
+const float REACH = 80.0;      // metres: past this the water is the horizon
+const float WAVE_SPEED = 0.6;  // metres a second a ripple's ring travels
+const float WAVE_LENGTH = 0.25; // metres from one of its crests to the next
+const float MIST = 0.6;        // metres up the mist over the water thins to a third
 const float HALO = 1.0;        // per metre: how fast a halo thins away from its bulb
-const float GLOSS = 0.025;     // the floor's blur: metres per metre a reflection has travelled
-const float STREAK = 7.0;      // how much longer than wide the floor draws a reflection
+const float GLOSS = 0.025;     // the blur of the water's finest wavelets: metres per metre a reflection has travelled
+const float STREAK = 7.0;      // how much longer than wide they draw a reflection
 
 uniform vec4 bulbs[88];        // x, y, z of each bulb, the brightest first; w is unused
 uniform vec3 core[88];         // each filament's light, linear r, g, b: what its glass shows
@@ -28,9 +31,12 @@ uniform float zoom;            // 1 / tan(half the vertical field of view)
 uniform float haze;            // how much of a bulb's light a metre of air sends to the eye
 uniform float focus;           // metres from the lens to what is sharp
 uniform float bokeh;           // metres of blur a thing gets when it is a whole focus distance off
-uniform float clock;           // seconds: the haze drifts and the floor's glitter twinkles
+uniform float clock;           // seconds: the mist drifts and the water moves
+uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, seconds since, and its slope now
+uniform int dropped;           // how many ripples are still spreading: the first `dropped` of the list
+uniform float swell;           // the slope of the water's own slow waves
+uniform float night;           // the night sky's light at the horizon
 
-float rand2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float rand3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 
 // Smooth noise, 0 to 1.
@@ -49,6 +55,29 @@ float arc(float x) {
     return x < 0.0 ? -r : r;
 }
 
+// The night sky along `rd`: a little cold light low down, none overhead.
+vec3 sky(vec3 rd) { return night * vec3(0.3, 0.5, 1.0) * exp(-7.0 * max(rd.y, 0.0)); }
+
+// The water's slope at `p`: its own slow waves, and the rings spreading from each struck bulb.
+// `fine` fades it out where a pixel covers more than a wave.
+vec2 slope(vec2 p, float fine) {
+    vec2 s = swell * (vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 7.0 + clock * 1.1)
+        + vec2(-0.5, 0.87) * cos(dot(p, vec2(-0.5, 0.87)) * 11.3 - clock * 1.5)
+        + vec2(0.97, -0.26) * cos(dot(p, vec2(0.97, -0.26)) * 17.0 + clock * 2.0)
+        + vec2(0.2, 0.98) * 1.6 * cos(dot(p, vec2(0.2, 0.98)) * 3.7 + clock * 0.7));
+    float k = 2.0 * PI / WAVE_LENGTH;
+    for (int i = 0; i < dropped; i++) {
+        vec2 d = p - drops[i].xy;
+        float r = length(d) + 1e-4;
+        float age = drops[i].z;
+        float u = (r - WAVE_SPEED * age) / (0.18 + 0.12 * age);       // the ring is a few crests wide, and widens
+        if (abs(u) > 2.5) continue;
+        float ring = drops[i].w * exp(-u * u) / sqrt(1.0 + 3.0 * r);
+        s += d / r * (ring * cos(k * (r - WAVE_SPEED * age)));
+    }
+    return s * fine;
+}
+
 // The radius the lens blurs a point to, `dist` metres away.
 float blur(float dist) { return bokeh * abs(dist - focus) / focus; }
 
@@ -58,13 +87,15 @@ float disc(float h2, float r2) { return (1.0 - smoothstep(0.64 * r2, r2, h2)) / 
 // What a ray from `ro` along `rd` sees of the lit bulbs before it has gone `far` metres: each
 // glass, and each bulb's light scattered by the haze along the way (the light falls off as
 // 1/d^2 from the bulb, summed along the ray in closed form; `wisp` scales it). With `lens` 1 it
-// is the camera's own ray: a bulb off the focus distance spreads into a disc. Otherwise it is a
+// is the camera's own ray: a bulb off the focus distance spreads into a disc, and the mist round
+// each bulb has its own drifting shape, thicker near the water. Otherwise it is a
 // reflection: `rough` blurs it by that many metres per metre travelled, and `stretch` draws it
 // that much taller than wide, as a floor reflects. `fallen` gets the light falling on a
 // surface at `ro` that faces `n`.
 vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch, float wisp, vec3 n, out vec3 fallen) {
     vec3 across = normalize(cross(rd, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
     vec3 seen = vec3(0.0);
+    vec3 drift = clock * vec3(0.11, 0.03, 0.07);
     fallen = vec3(0.0);
     for (int i = 0; i < lit; i++) {
         vec3 d = bulbs[i].xyz - ro;
@@ -87,24 +118,30 @@ vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch,
                 ? 0.85 * disc(h2, CORE * CORE + c * c) + 0.15 * disc(h2, BULB * BULB + c * c)
                 : exp(-q * q) / (2.784 * r2 * stretch);
         }
-        seen += glow[i] * warmth * (haze * wisp * air) + core[i] * glass;
+        float thick = 1.3;
+        float shaped = lens * clamp((20.0 - float(i)) / 8.0, 0.0, 1.0);       // only the brightest get a shape of their own
+        if (shaped > 0.0) {
+            vec3 q = ro + clamp(b, 0.0, far) * rd;                       // where the ray passes the bulb closest
+            float wave = dot(sin(q * 1.1 + drift), cos(q.zxy * 0.83 + 1.7));    // slow soft shapes, -1.5 to 1.5
+            thick = mix(thick, (1.0 + 0.38 * wave) * (0.8 + 1.1 * exp(-max(q.y, 0.0) / MIST)), shaped);
+        }
+        seen += glow[i] * warmth * (haze * wisp * thick * air) + core[i] * glass;
         fallen += glow[i] * max(dot(d, n), 0.0) / (d2 * sqrt(d2) + 1e-4);
     }
     return seen;
 }
 
-// The bulbs at rest, which throw no light: a dull point in each, and the glass's rim catching the room.
+// The bulbs that throw no light on the room: the dull point of a filament going out or coming on.
 vec3 embers(vec3 ro, vec3 rd, float far) {
     vec3 seen = vec3(0.0);
     for (int i = lit; i < N; i++) {
+        if (core[i].r <= 0.0) continue;
         vec3 d = bulbs[i].xyz - ro;
         float b = dot(d, rd);
         float h2 = dot(d, d) - b * b;
         float c = blur(b);
-        float g2 = BULB * BULB + c * c;
-        if (b <= 0.0 || b >= far || h2 >= g2) continue;
-        float rim = pow(h2 / g2, 3.0) * (1.0 - smoothstep(0.8 * g2, g2, h2)) * BULB * BULB / g2;
-        seen += core[i] * disc(h2, CORE * CORE + c * c) + (2.5 * room + vec3(0.0007, 0.0006, 0.0005)) * rim;
+        if (b <= 0.0 || b >= far || h2 >= CORE * CORE + c * c) continue;
+        seen += core[i] * disc(h2, CORE * CORE + c * c);
     }
     return seen;
 }
@@ -141,27 +178,25 @@ vec4 shade(Material m) {
     vec3 rd = normalize(zoom * fwd + 2.0 * (s.x * right - s.y * up));
     float pixel = 2.0 / (zoom * m.resolution.y);              // a pixel's width, a metre away
 
-    // The floor, or past it the dark.
+    // The water, or past it the sky.
     bool on_floor = rd.y < 0.0 && -eye.y / rd.y < REACH;
     float t = on_floor ? -eye.y / rd.y : REACH;
     vec3 p = eye + t * rd;
     vec3 colour, fallen;
 
     if (on_floor) {
-        // The floor: dark and polished, worn duller in places. It reflects more the flatter the eye looks along it.
-        vec3 r = vec3(rd.x, -rd.y, rd.z);
-        float worn = 0.55 + 0.9 * cloud(vec3(p.x * 0.6, 0.0, p.z * 2.2));
-        float fresnel = (0.04 + 0.96 * pow(1.0 + rd.y, 5.0)) * worn;
+        // The water: dark, and a mirror the flatter the eye looks along it. Its slope bends what it reflects.
+        float fine = clamp(0.25 * WAVE_LENGTH * -rd.y / (pixel * t), 0.0, 1.0);
+        vec2 sl = slope(p.xz, fine);
+        vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
+        vec3 r = reflect(rd, n);
+        r = normalize(vec3(r.x, max(r.y, 0.02), r.z));
+        float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
         vec3 mirrored = gather(p, r, 40.0, 0.0, GLOSS, STREAK, 1.0, vec3(0.0, 1.0, 0.0), fallen);
-        // Glitter: a fleck here and there that catches the light, and twinkles.
-        float cell = 0.03;
-        float fleck = rand2(floor(p.xz / cell));
-        float lit_fleck = step(0.994, fleck) * (0.55 + 0.45 * sin(clock * (0.7 + 2.5 * fract(fleck * 57.0)) + fleck * 700.0));
-        lit_fleck *= clamp(cell * -rd.y / (pixel * t), 0.0, 1.0);        // gone once smaller than a pixel
-        colour = 0.3 / PI * vec3(1.0, 0.9, 0.8) * (fallen + room) + 4.0 * lit_fleck * fallen + fresnel * mirrored;
-        colour *= 1.0 - smoothstep(0.5 * REACH, REACH, t);                 // and fades out toward the horizon
+        // A little of the light that falls on it comes back out of the water itself.
+        colour = fresnel * (mirrored + sky(r)) + 0.05 / PI * vec3(1.0, 0.85, 0.7) * (fallen + room);
     } else {
-        colour = vec3(0.0);
+        colour = sky(rd);
     }
 
     vec4 rods = stands(eye, rd, t, pixel);

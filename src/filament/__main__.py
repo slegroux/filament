@@ -20,6 +20,7 @@ esc quits.
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from pathlib import Path
 
 import kiln
@@ -29,11 +30,12 @@ import numpy as np
 from .bulbs import LOW, PREHEAT, REST, Bulbs, scatter
 from .demo import Player
 from .midifile import FilePlayer
-from .scene import Scene
+from .scene import RIPPLES, Scene
 from .sound import Piano, Remote
 
 MAX_DT = 0.1  # seconds: the longest step the bulbs are given, after a stalled frame
 TRACE_ROWS = 1080  # the room is traced at the window's own pixels, up to this many rows
+RIPPLE_LIFE = 9.0  # seconds a ripple is drawn for
 STILL_STEP = 1 / 60  # seconds a frame, when rendering to a file
 
 
@@ -82,6 +84,9 @@ class Filament(kiln.App):
         self.sounding: set[int] = set()  # the notes the piano holds
         self.step = step
         self.time = 0.0
+        self.drops: deque[tuple[int, float, float]] = deque(
+            maxlen=RIPPLES
+        )  # key, how hard, when; newest first
         self.player = self.new_player() if demo else None
         for _ in range(round(at / STILL_STEP)):
             self.advance(STILL_STEP, quiet=True)
@@ -111,6 +116,8 @@ class Filament(kiln.App):
         ``"pedal"`` (``value`` how far down, 0 to 1) or ``"clear"`` (everything up). With ``sound`` the piano plays it."""
         if kind == "on":
             self.bulbs.note_on(note, value)
+            if LOW <= note < LOW + len(self.bulbs.level):
+                self.drops.appendleft((note - LOW, value**0.5, self.time))  # its ripple on the water
             if sound and not self.mute and LOW <= note < LOW + len(self.bulbs.level):
                 self.piano = self.piano or (Remote(self.to) if self.to else Piano())
                 self.piano.strike(note, value)
@@ -151,7 +158,13 @@ class Filament(kiln.App):
         if self.scattered:  # key k lights the bulb at place scatter_of_keys[k]
             heat = np.empty_like(heat)
             heat[self.scatter_of_keys] = self.bulbs.heat
-        self.scene.render(heat, self.time)
+        # Each ripple begins under the bulb its key lights, and is gone after RIPPLE_LIFE seconds.
+        drops = [
+            (int(self.scatter_of_keys[key]) if self.scattered else key, hard, self.time - at)
+            for key, hard, at in self.drops
+            if self.time - at < RIPPLE_LIFE
+        ]
+        self.scene.render(heat, self.time, drops)
         width, height = kiln.window.size
         self.scene.show(0, 0, width, height, self.time)
 

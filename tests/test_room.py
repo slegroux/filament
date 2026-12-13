@@ -46,5 +46,6 @@ def test_a_midi_keyboard_lights_its_bulb_and_the_pedal_holds_it():
     app = Played(("Piano",), mute=True, step=1 / 60)
     kiln.testing.render_frames(app, frames=80, size=SIZE, background=0)
     assert app.pedalled > 0.8
+    assert len(app.drops) == 1  # the struck key's ripple on the water
     assert 0.0 < app.bulbs.level[72 - LOW] < 0.05  # damped: fading out
     assert np.all(np.delete(app.bulbs.level, 72 - LOW) == 0.0)  # an unplayed bulb is out

@@ -8,6 +8,7 @@ drawn into (``shaders/grade.glsl``), at the size asked for.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +27,8 @@ FRAME = 16 / 9  # a narrower frame widens its view to keep the whole field acros
 EYE_HEIGHT = 3.2  # metres: the camera looks down on the field
 LOOK_AT = (0.0, 0.9, -2.5)  # aimed so the field fills the frame, with room above it for the halos
 DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
+RIPPLES = 24  # the most ripples the water carries at once
+RIPPLE_FADE = 2.5  # seconds a ripple takes to fall to a third
 DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
 
 
@@ -34,7 +37,12 @@ class Look:
     """The picture's settings; the defaults are tuned by eye against the reference photograph."""
 
     haze: float = 0.14  # how much of a bulb's light a metre of air sends to the eye
-    focus: float = 12.0  # metres from the lens to the bulbs that are sharp: the middle of the field
+    focus: float = 12.0  # metres from the lens to what is sharp when nothing is lit: the middle of the field
+    follow: float = 2.5  # seconds the focus takes to move to where the light is (0: it stays put)
+    reach: float = 2.5  # metres the focus may move either way
+    swell: float = 0.006  # the slope of the water's own slow waves
+    ripple: float = 0.1  # the slope of the ring a key struck as hard as can be sends over the water
+    night: float = 0.0015  # the night sky's light at the horizon
     bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs
     bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
     exposure: float = 3.0
@@ -92,6 +100,8 @@ class Scene:
         self.places = np.column_stack([layout.x, layout.y, layout.z, np.zeros(len(layout.x))])
         # No two bulbs are quite alike: each gives up to an eighth more or less light.
         self.gain = np.random.default_rng(11).uniform(0.875, 1.125, len(layout.x))
+        self.focus = self.look.focus
+        self.rendered: float | None = None  # the time of the last render
         self.resize(width, height)
 
     def resize(self, width: int, height: int) -> None:
@@ -104,8 +114,12 @@ class Scene:
         self.flare = [kiln.Fbo(qw, qh, half), kiln.Fbo(qw, qh, half)]
         self.veil = [kiln.Fbo(sw, sh, half), kiln.Fbo(sw, sh, half)]
 
-    def render(self, heat: np.ndarray, time: float) -> None:
-        """Traces the room with its filaments at ``heat`` (0 to 1 each), ``time`` seconds in."""
+    def render(self, heat: np.ndarray, time: float, drops: Sequence[tuple[int, float, float]] = ()) -> None:
+        """Traces the room with its filaments at ``heat`` (0 to 1 each), ``time`` seconds in.
+
+        ``drops`` are the ripples on the water, newest first: for each, the bulb that was struck,
+        how hard (0 to 1) and how many seconds ago. Only the first 24 are drawn.
+        """
         look, room = self.look, self.room
         light = emission(heat) * self.gain[:, None]
         eye, look_at = camera(time)
@@ -120,7 +134,27 @@ class Scene:
         room["eye"], room["look"] = eye, look_at
         room["zoom"] = min(1.0, aspect / FRAME) / math.tan(math.radians(FIELD_OF_VIEW) / 2)
         room["haze"], room["clock"] = look.haze, time
-        room["focus"], room["bokeh"] = look.focus, look.bokeh
+        # The lens focuses where the light is, and takes its time getting there.
+        weight = light[:, 0]
+        if look.follow > 0 and weight.sum() > DIM:
+            far = np.linalg.norm(self.places[:, :3] - np.array(eye), axis=1)
+            target = float(
+                np.clip((weight * far).sum() / weight.sum(), look.focus - look.reach, look.focus + look.reach)
+            )
+            lag = 0.0 if self.rendered is None else math.exp(-max(time - self.rendered, 0.0) / look.follow)
+            self.focus = target + (self.focus - target) * lag
+        self.rendered = time
+        room["focus"], room["bokeh"] = self.focus, look.bokeh
+        rings = np.zeros((RIPPLES, 4))
+        for i, (place, strength, age) in enumerate(list(drops)[:RIPPLES]):
+            rings[i] = (
+                self.places[place, 0],
+                self.places[place, 2],
+                age,
+                look.ripple * strength * math.exp(-age / RIPPLE_FADE),
+            )
+        room["drops"], room["dropped"] = rings, min(len(drops), RIPPLES)
+        room["swell"], room["night"] = look.swell, look.night
         with self.frame:
             kiln.clear(0, 0, 0, 255)
             with room:
