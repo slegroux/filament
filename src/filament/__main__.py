@@ -223,7 +223,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--input",
         metavar="NAME",
-        help="listen only to the MIDI input with NAME in its name (default: every input)",
+        action="append",
+        help="listen only to the MIDI input with NAME in its name; give it again for each further input "
+        "(default: every input)",
     )
     parser.add_argument("--list", action="store_true", help="list the MIDI inputs and exit")
     parser.add_argument("--sound", action="store_true", help="a soft piano sounds for the MIDI input's notes")
@@ -300,7 +302,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"filament: wrote {args.still}")
         return
 
-    listen = (args.input,) if args.input else names
+    listen = tuple(args.input) if args.input else names
     demo = args.demo or args.file is not None or not listen
     playing = f"playing {args.file.name}" if args.file else "playing the piece"
     if listen:

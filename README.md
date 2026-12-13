@@ -23,7 +23,7 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 
 | Option | Does |
 | --- | --- |
-| `--input NAME` | Listens only to the MIDI input with `NAME` in its name. Default: every input. |
+| `--input NAME` | Listens only to the MIDI input with `NAME` in its name. Give it again for each further input, as `--input "Digital Piano" --input IAC` for a piano and a clip played in Ableton Live (a track whose MIDI goes to the IAC Driver). Default: every input. |
 | `--demo` | Plays the piece that plays itself. On by default when no MIDI input is found. |
 | `--file PATH` | A standard MIDI file plays the room in place of that piece: every track as one piano, with its pedal and tempo changes, starting again four seconds after its end. |
 | `--to NAME` | The piece's or the file's notes sound on the MIDI output with `NAME` in its name (a digital piano, or Ableton Live through the IAC Driver) in place of Filament's own piano voice. |
