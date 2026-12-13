@@ -32,7 +32,7 @@ import numpy as np
 
 from .bulbs import LOW, PREHEAT, RESONANCE, REST, Bulbs, scatter
 from .demo import Player
-from .film import film
+from .film import FADE, film
 from .midifile import TAIL, FilePlayer, Take
 from .scene import RIPPLES, Scene
 from .sound import Piano, Remote
@@ -317,6 +317,13 @@ def main(argv: list[str] | None = None) -> None:
         help="with --audio: how far into the sound file the first note sounds (default 0)",
     )
     parser.add_argument(
+        "--fade",
+        type=float,
+        default=FADE,
+        metavar="SECONDS",
+        help=f"with --film: how long the picture and the sound take to fade out at the end (default {FADE:g})",
+    )
+    parser.add_argument(
         "--still", type=Path, metavar="PATH", help="render to an image file instead of opening a window"
     )
     parser.add_argument(
@@ -357,7 +364,7 @@ def main(argv: list[str] | None = None) -> None:
             whole = app.player.length + TAIL if args.file is not None else FILM_SECONDS + args.at
             seconds = args.seconds if args.seconds is not None else max(whole - args.at, 1.0)
             print(f"filament: filming {seconds:.0f} seconds to {args.film}", flush=True)
-            film(app, args.film, seconds, size, args.audio, args.audio_lead)
+            film(app, args.film, seconds, size, args.audio, args.audio_lead, args.fade)
             print(f"filament: wrote {args.film}")
             return
         frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=size, background=0)

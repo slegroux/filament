@@ -13,7 +13,7 @@ import numpy as np
 from .midifile import LEAD
 
 FPS = 60  # frames a second
-FADE = 1.0  # seconds the picture and the sound take to fade out at the end
+FADE = 1.0  # seconds the picture and the sound take to fade out at the end, unless told otherwise
 
 
 def command(
@@ -24,9 +24,11 @@ def command(
     path: Path,
     audio: Path | None = None,
     audio_lead: float = 0.0,
+    fade: float = FADE,
 ) -> list[str]:
     """The ffmpeg command that encodes raw frames from its standard input into ``path``."""
-    fade = f"st={max(seconds - FADE, 0.0):.3f}:d={FADE}"
+    fade = min(max(fade, 0.01), seconds)
+    fade = f"st={seconds - fade:.3f}:d={fade:.3f}"
     args = [ffmpeg, "-loglevel", "error", "-y"]
     args += ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(FPS), "-i", "-"]
     sound: list[str] = []
@@ -51,6 +53,7 @@ def film(
     size: tuple[int, int] = (1920, 1080),
     audio: str | Path | None = None,
     audio_lead: float = 0.0,
+    fade: float = FADE,
 ) -> None:
     """Renders ``seconds`` of ``app`` to the video file ``path`` (an ``.mp4``), with ``audio`` under it.
 
@@ -65,6 +68,7 @@ def film(
         audio: A sound file to lay under the picture.
         audio_lead: Seconds into that file at which the first note sounds. The first note is
             lit ``LEAD`` seconds into the film, and the sound is moved to meet it.
+        fade: Seconds the picture and the sound take to fade out at the end.
 
     Raises:
         RuntimeError: ffmpeg is not installed, or it failed.
@@ -84,7 +88,8 @@ def film(
             height, width = frame.shape[:2]
             sound = None if audio is None else Path(audio)
             encoder = subprocess.Popen(
-                command(ffmpeg, width, height, frames / FPS, path, sound, audio_lead), stdin=subprocess.PIPE
+                command(ffmpeg, width, height, frames / FPS, path, sound, audio_lead, fade),
+                stdin=subprocess.PIPE,
             )
         encoder.stdin.write(np.ascontiguousarray(frame[..., :3]).tobytes())
         done += 1

@@ -37,7 +37,7 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | `--fullscreen`, `--size WxH` | As they say. The window is 1280x720 unless `--size`. |
 | `--still PATH` | Renders to an image file instead of opening a window, with `--at` and `--size`. |
 | `--record PATH` | Saves what the MIDI inputs play to this MIDI file, as it was played (notes and pedal), to film it later. |
-| `--film PATH` | Renders the piece or the `--file` to a video file (`.mp4`) instead of opening a window, with `--seconds`, `--audio` and `--audio-lead`: see Filming it. |
+| `--film PATH` | Renders the piece or the `--file` to a video file (`.mp4`) instead of opening a window, with `--seconds`, `--fade`, `--audio` and `--audio-lead`: see Filming it. |
 | `--at SECONDS` | Starts this far into the piece. |
 
 Keys in the window:
@@ -81,7 +81,7 @@ uv run filament --input IAC --record midi/take.mid       # play; the take is sav
 uv run filament --file midi/take.mid --film out/take.mp4 --audio take.wav
 ```
 
-The film is 1920x1080 at 60 frames a second unless `--size`, and runs to the end of the MIDI file and through its last notes' fading (or `--seconds N`; 60 for the piece that plays itself). Picture and sound fade out over its last second. The sound is whatever played the notes, recorded or exported apart (from Ableton Live: Export Audio/Video). The first note is lit half a second into the film; `--audio-lead SECONDS` says how far into the sound file that note sounds (default 0: the file starts on it), and the sound is moved to meet the light.
+The film is 1920x1080 at 60 frames a second unless `--size`, and runs to the end of the MIDI file and through its last notes' fading (or `--seconds N`; 60 for the piece that plays itself). Picture and sound fade out over its last second, or over `--fade SECONDS`. The sound is whatever played the notes, recorded or exported apart (from Ableton Live: Export Audio/Video). The first note is lit half a second into the film; `--audio-lead SECONDS` says how far into the sound file that note sounds (default 0: the file starts on it), and the sound is moved to meet the light.
 
 ## How it is made
 
