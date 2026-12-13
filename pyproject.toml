@@ -1,0 +1,40 @@
+[project]
+name = "filament"
+version = "0.1.0"
+description = "Filament: a room of light bulbs played by a piano, one bulb per key, built on Kiln."
+requires-python = ">=3.13"
+dependencies = [
+    "kiln-gl[midi,sound]",
+]
+
+[project.scripts]
+filament = "filament.__main__:main"
+
+[tool.uv.sources]
+kiln-gl = { path = "../kiln-main", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/filament"]
+
+[tool.pytest.ini_options]
+timeout = 300
+testpaths = ["tests"]
+markers = ["gpu: opens a window (needs a GPU)"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # shader lines are long

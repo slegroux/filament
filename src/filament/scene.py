@@ -1,0 +1,153 @@
+"""The room, drawn: the bulbs' heat in, a picture out.
+
+``Scene.render`` traces the room (``shaders/room.glsl``) into a frame of linear light, and
+blurs its bright part twice for the lens. ``Scene.show`` grades that onto whatever is being
+drawn into (``shaders/grade.glsl``), at the size asked for.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import kiln
+import numpy as np
+
+from .bulbs import CAMERA_BACK, Layout
+
+SHADERS = Path(__file__).parent / "shaders"
+
+FULL_KELVIN = (
+    2300.0  # a filament's colour temperature at full level: a vintage bulb, more amber than a household one
+)
+FIELD_OF_VIEW = 36.0  # degrees, top to bottom, in a frame at least as wide as FRAME
+FRAME = 16 / 9  # a narrower frame widens its view to keep the whole field across
+EYE_HEIGHT = 4.0  # metres: the camera looks down on the field
+LOOK_AT = (0.0, 0.75, -0.3)
+DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
+DIM = 0.002  # a bulb with less light than this (of 1 at full) throws none on the room: only its glass shows
+
+
+@dataclass
+class Look:
+    """The picture's settings; the defaults are tuned by eye against the reference photograph."""
+
+    haze: float = 0.14  # how much of a bulb's light a metre of air sends to the eye
+    bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
+    exposure: float = 2.5
+    flare: float = 0.05  # the tight glow a bright bulb gets from the lens
+    veil: float = 0.1  # and the wide one
+    flare_knee: float = 1.0  # light under this adds no flare
+    flare_cap: float = 40.0  # and light over this adds no more
+    vignette: float = 0.45
+    grain: float = 0.02
+    lift: tuple[float, float, float] = (0.012, 0.007, 0.005)
+
+
+def emission(heat: np.ndarray) -> np.ndarray:
+    """Each filament's light as linear red, green and blue, an (n, 3) array; (1, 0.31, 0.03) at full heat.
+
+    An incandescent lamp's light rises as about the 3.4th power of its voltage and its colour
+    temperature as the 0.42th, so a dimmed bulb is both far darker and redder: half heat gives
+    a tenth of the light, at 1700 K instead of 2300 K.
+    """
+    heat = np.clip(np.asarray(heat, dtype=np.float64), 0.0, 1.0)
+    kelvin = FULL_KELVIN * heat**0.42
+    green = np.clip(0.15 + (kelvin - 1500.0) * 0.000197, 0.06, 1.0)
+    blue = 0.095 * (np.maximum(kelvin - 1900.0, 0.0) / 800.0) ** 1.6
+    return (heat**3.4)[:, None] * np.column_stack([np.ones_like(heat), green, blue])
+
+
+def camera(time: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Where the camera is and what it looks at, ``time`` seconds in: it sways a little, slowly."""
+    across, across_period, rise, rise_period = DRIFT
+    eye = (
+        across * math.sin(2 * math.pi * time / across_period),
+        EYE_HEIGHT + rise * math.sin(2 * math.pi * time / rise_period),
+        -CAMERA_BACK,
+    )
+    return eye, LOOK_AT
+
+
+class Scene:
+    """The room's renderer. Make it in ``setup`` (it compiles shaders).
+
+    Args:
+        layout: Where the bulbs are.
+        width: The traced frame's width in pixels.
+        height: Its height.
+        look: The picture's settings.
+    """
+
+    def __init__(self, layout: Layout, width: int, height: int, look: Look | None = None) -> None:
+        self.look = look or Look()
+        self.layout = layout
+        self.room = kiln.Shader((SHADERS / "room.glsl").read_text())
+        self.down = kiln.Shader((SHADERS / "down.glsl").read_text())
+        self.blur = kiln.Shader((SHADERS / "blur.glsl").read_text())
+        self.grade = kiln.Shader((SHADERS / "grade.glsl").read_text())
+        self.places = np.column_stack([layout.x, layout.y, layout.z, np.zeros(len(layout.x))])
+        # No two bulbs are quite alike: each gives up to an eighth more or less light.
+        self.gain = np.random.default_rng(11).uniform(0.875, 1.125, len(layout.x))
+        self.resize(width, height)
+
+    def resize(self, width: int, height: int) -> None:
+        """Sets the traced frame's size in pixels."""
+        self.width, self.height = width, height
+        half = kiln.TextureFormat.RGBA16F
+        self.frame = kiln.Fbo(width, height, half)
+        qw, qh = max(1, width // 4), max(1, height // 4)
+        sw, sh = max(1, width // 16), max(1, height // 16)
+        self.flare = [kiln.Fbo(qw, qh, half), kiln.Fbo(qw, qh, half)]
+        self.veil = [kiln.Fbo(sw, sh, half), kiln.Fbo(sw, sh, half)]
+
+    def render(self, heat: np.ndarray, time: float) -> None:
+        """Traces the room with its filaments at ``heat`` (0 to 1 each), ``time`` seconds in."""
+        look, room = self.look, self.room
+        light = emission(heat) * self.gain[:, None]
+        eye, look_at = camera(time)
+        aspect = self.width / self.height
+        # The bulbs that throw light go first, so the shader's costly sums stop after them. One
+        # coming up through DIM fades in over the next few DIMs instead of switching on.
+        order = np.argsort(-light[:, 0], kind="stable")
+        glow = light * np.clip((light[:, :1] - DIM) / (3 * DIM), 0.0, 1.0)
+        room["bulbs"], room["core"], room["glow"] = self.places[order], light[order], glow[order]
+        room["lit"] = int((light[:, 0] > DIM).sum())
+        room["room"] = glow.sum(axis=0) * look.bounce
+        room["eye"], room["look"] = eye, look_at
+        room["zoom"] = min(1.0, aspect / FRAME) / math.tan(math.radians(FIELD_OF_VIEW) / 2)
+        room["haze"], room["clock"] = look.haze, time
+        with self.frame:
+            kiln.clear(0, 0, 0, 255)
+            with room:
+                kiln.rect(0, 0, self.width, self.height)
+        self._soften(self.frame, self.flare, look.flare_knee, look.flare_cap)
+        self._soften(self.flare[0], self.veil, 0.0, 1e6)
+
+    def _soften(self, source: kiln.Fbo, pair: list[kiln.Fbo], knee: float, cap: float) -> None:
+        # A quarter-size copy of source into pair[0], blurred across then down.
+        a, b = pair
+        w, h = a.width, a.height
+        self.down["src"], self.down["texel"] = source, (1.0 / source.width, 1.0 / source.height)
+        self.down["knee"], self.down["cap"] = knee, cap
+        with a:
+            kiln.clear(0, 0, 0, 255)
+            with self.down:
+                kiln.rect(0, 0, w, h)
+        for src, target, step in ((a, b, (1.0 / w, 0.0)), (b, a, (0.0, 1.0 / h))):
+            self.blur["src"], self.blur["dir"] = src, step
+            with target:
+                kiln.clear(0, 0, 0, 255)
+                with self.blur:
+                    kiln.rect(0, 0, w, h)
+
+    def show(self, x: float, y: float, w: float, h: float, time: float) -> None:
+        """Grades the frame last rendered into the rectangle ``x, y, w, h`` of what is being drawn into."""
+        look, grade = self.look, self.grade
+        grade["scene"], grade["flare"], grade["veil"] = self.frame, self.flare[0], self.veil[0]
+        grade["exposure"], grade["flare_gain"], grade["veil_gain"] = look.exposure, look.flare, look.veil
+        grade["vignette"], grade["grain"], grade["lift"] = look.vignette, look.grain, look.lift
+        grade["clock"] = time
+        with grade:
+            kiln.rect(x, y, w, h)
