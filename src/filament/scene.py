@@ -59,7 +59,7 @@ class Look:
         0.0  # rain, 0 none to 1 heavy: small rings on the water, and streaks where a bulb lights the air
     )
     night: float = 0.0015  # the night sky's light at the horizon
-    bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs
+    bokeh: float = 0.06  # metres of blur at a whole focus distance off: near and far bulbs soften, and still read as bulbs
     bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
     exposure: float = 3.0
     flare: float = 0.05  # the tight glow a bright bulb gets from the lens

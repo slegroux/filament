@@ -9,7 +9,7 @@ const int N = 88;
 const float PI = 3.14159265;
 const float BULB = 0.042;      // the glass's radius
 const float CORE = 0.017;      // the radius of the glow round the filament, inside the glass
-const float ROD = 0.012;       // a stand's radius
+const float ROD = 0.015;       // a stand's radius
 const float SOCKET = 0.021;    // the brass socket's radius, under the glass
 const float SOCKET_LENGTH = 0.07;
 const float FAR = 4.0e4;       // metres: as far as a ray is followed; the water runs to the horizon
@@ -198,17 +198,18 @@ vec3 gather(vec3 ro, vec3 rd, float far, float lens, float rough, float stretch,
     return seen;
 }
 
-// The bulbs that throw no light on the room: the dull point of a filament going out or coming on.
+// The bulbs that throw no light on the room: the glass, faintly, in the light of the others, so a
+// stand is seen to carry a bulb; and the dull point of a filament going out or coming on.
 vec3 embers(vec3 ro, vec3 rd, float far) {
     vec3 seen = vec3(0.0);
     for (int i = lit; i < N; i++) {
-        if (core[i].r <= 0.0) continue;
         vec3 d = bulbs[i].xyz - ro;
         float b = dot(d, rd);
         float h2 = dot(d, d) - b * b;
         float c = blur(b);
-        if (b <= 0.0 || b >= far || h2 >= CORE * CORE + c * c) continue;
-        seen += core[i] * disc(h2, CORE * CORE + c * c);
+        float g2 = BULB * BULB + c * c;
+        if (b <= 0.0 || b >= far || h2 >= g2) continue;
+        seen += 0.5 * room * (1.0 - smoothstep(0.2 * g2, g2, h2)) * (BULB * BULB / g2) + core[i] * disc(h2, CORE * CORE + c * c);
     }
     return seen;
 }
@@ -245,7 +246,9 @@ vec4 stands(vec3 ro, vec3 rd, float far, float pixel) {
         bool socket = fall < SOCKET_LENGTH;
         float body = socket ? SOCKET : ROD;
         float miss = length(d - t * rd.xz);
-        float width = max(body, 0.7 * pixel * t) + blur(t);       // never thinner than a pixel, and out of focus it spreads
+        // Never thinner than a pixel. Out of focus it softens, but far less than the lens would have it:
+        // a bulb must be seen to stand on something.
+        float width = max(body, 0.7 * pixel * t) + 0.3 * blur(t);
         float c = (1.0 - smoothstep(0.5 * width, width, miss)) * min(1.0, body / width);
         vec3 metal = socket ? vec3(0.85, 0.58, 0.22) : vec3(0.75, 0.72, 0.68);
         colour += c * metal * (glow[i] * 0.2 / (0.05 + fall) + room * 0.1);
