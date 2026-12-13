@@ -12,7 +12,8 @@
 
 Each key of the piano (MIDI notes 21 to 108) lights one bulb, as bright as the key is hit; the
 light fades as the note does, and the sustain pedal (controller 64) holds it. Keys in the
-window: f fullscreen, space starts and stops the piece that plays itself, m moves the keys
+window: f fullscreen, space stops and starts the piece that plays itself (when the room plays
+one: ``--demo``, ``--file``, or no MIDI input), m moves the keys
 between their order across the room and a scatter, p turns the bulbs' resting glow off and on,
 esc quits.
 """
@@ -45,7 +46,9 @@ class Filament(kiln.App):
 
     Args:
         inputs: The names of the MIDI inputs to listen to.
-        demo: Whether the piece that plays itself starts playing.
+        demo: Whether the room plays the piece that plays itself (or ``file``). It starts at once, and
+            space stops and starts it. Without it space does nothing: the key cannot set a piece
+            going over what a MIDI input plays.
         file: A MIDI file to play in place of that piece.
         to: The MIDI output that sounds the notes, in place of Filament's own piano voice.
         sound: Whether a piano sounds for the MIDI inputs' notes (the piece's own always sound).
@@ -91,6 +94,7 @@ class Filament(kiln.App):
         self.drops: deque[tuple[int, float, float]] = deque(
             maxlen=RIPPLES
         )  # key, how hard, when; newest first
+        self.piece = demo  # only then does space stop and start it
         self.player = self.new_player() if demo else None
         for _ in range(round(at / STILL_STEP)):
             self.advance(STILL_STEP, quiet=True)
@@ -190,7 +194,7 @@ class Filament(kiln.App):
             self.scene.look.motes = 0.0 if self.scene.look.motes > 0 else 1.0
         elif letter == "p":
             self.bulbs.preheat = 0.0 if self.bulbs.preheat > 0 else self.rest
-        elif letter == " ":
+        elif letter == " " and self.piece:
             self.player = None if self.player is not None else self.new_player()
             self.play("clear")
 
@@ -210,7 +214,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="play the piece that plays itself (the default when no MIDI input is found)",
+        help="play the piece that plays itself, which space stops and starts (the default when no MIDI "
+        "input is found)",
     )
     parser.add_argument(
         "--file", type=Path, metavar="PATH", help="a MIDI file that plays the room in place of that piece"
@@ -308,7 +313,7 @@ def main(argv: list[str] | None = None) -> None:
     if listen:
         print(
             f"filament: listening to {', '.join(listen)}"
-            + (f", and {playing} (space stops it)" if demo else " (space plays a piece)")
+            + (f", and {playing} (space stops it)" if demo else "")
         )
     else:
         print(f"filament: no MIDI input found; {playing} (space stops it)")

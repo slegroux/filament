@@ -49,3 +49,13 @@ def test_a_midi_keyboard_lights_its_bulb_and_the_pedal_holds_it():
     assert len(app.drops) == 1  # the struck key's ripple on the water
     assert 0.0 < app.bulbs.level[72 - LOW] < 0.05  # damped: fading out
     assert np.all(np.delete(app.bulbs.level, 72 - LOW) == 0.0)  # an unplayed bulb is out
+
+
+def test_space_plays_the_piece_only_when_the_room_was_asked_for_one():
+    listening, playing = Filament(mute=True), Filament(demo=True, mute=True)
+    listening.key_pressed(ord(" "))
+    assert listening.player is None  # nothing joins what a keyboard or Ableton Live plays
+    playing.key_pressed(ord(" "))
+    assert playing.player is None
+    playing.key_pressed(ord(" "))
+    assert playing.player is not None

@@ -42,7 +42,7 @@ Keys in the window:
 
 | Key | Does |
 | --- | --- |
-| `space` | Starts and stops the piece that plays itself, or the MIDI file. |
+| `space` | Stops and starts the piece that plays itself, or the MIDI file, when the room plays one (`--demo`, `--file`, or no MIDI input found). Otherwise it does nothing, so the key cannot set a piece going over what a keyboard or Ableton Live plays. |
 | `m` | Moves the keys between their order across the room and a scatter. |
 | `p` | Turns the bulbs' resting glow off and on. |
 | `r` | Turns resonance on and off: a struck note also lights, dimly, the octaves and fifths that the pedal or a held key leaves free to sound. Off at the start. |
