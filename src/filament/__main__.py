@@ -35,6 +35,7 @@ from .sound import Piano, Remote
 
 MAX_DT = 0.1  # seconds: the longest step the bulbs are given, after a stalled frame
 TRACE_ROWS = 1080  # the room is traced at the window's own pixels, up to this many rows
+RAIN = 0.6  # how hard it rains when it does, 0 to 1
 RIPPLE_LIFE = 9.0  # seconds a ripple is drawn for
 STILL_STEP = 1 / 60  # seconds a frame, when rendering to a file
 
@@ -84,6 +85,7 @@ class Filament(kiln.App):
         self.sounding: set[int] = set()  # the notes the piano holds
         self.step = step
         self.time = 0.0
+        self.rain = 0.0  # RAIN turns it on
         self.drops: deque[tuple[int, float, float]] = deque(
             maxlen=RIPPLES
         )  # key, how hard, when; newest first
@@ -94,6 +96,7 @@ class Filament(kiln.App):
     def setup(self) -> None:
         kiln.window.title = "filament"
         self.scene = Scene(self.layout, *self.trace_size())
+        self.scene.look.rain = self.rain
         self.inputs = [kiln.MidiInput(name) for name in self.input_names]
 
     def new_player(self) -> Player | FilePlayer:
@@ -179,6 +182,8 @@ class Filament(kiln.App):
             self.scattered = not self.scattered
         elif letter == "r":  # the strings a struck note sets off glow too
             self.bulbs.resonance = 0.0 if self.bulbs.resonance > 0 else RESONANCE
+        elif letter == "w":  # the weather: rain
+            self.scene.look.rain = self.rain = 0.0 if self.rain > 0 else RAIN
         elif letter == "d":  # the dust
             self.scene.look.motes = 0.0 if self.scene.look.motes > 0 else 1.0
         elif letter == "p":
@@ -238,6 +243,7 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="a struck note also lights, dimly, the octaves and fifths the pedal or a held key leaves free (r in the window)",
     )
+    parser.add_argument("--rain", action="store_true", help="it rains on the water (w in the window)")
     parser.add_argument("--seed", type=int, default=7, help="which scatter of the bulbs (default 7)")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument(
@@ -278,6 +284,7 @@ def main(argv: list[str] | None = None) -> None:
             at=args.at,
             step=STILL_STEP,
         )
+        app.rain = RAIN if args.rain else 0.0
         frame = kiln.testing.render_frames(app, frames=max(1, args.frames), size=args.size, background=0)
         args.still.parent.mkdir(parents=True, exist_ok=True)
         from PIL import Image
@@ -309,6 +316,7 @@ def main(argv: list[str] | None = None) -> None:
         at=args.at,
     )
     app.bulbs.resonance = RESONANCE if args.resonance else 0.0
+    app.rain = RAIN if args.rain else 0.0
     kiln.run(app, *args.size, title="filament", fullscreen=args.fullscreen, background=0)
 
 

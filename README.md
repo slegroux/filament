@@ -32,6 +32,7 @@ uv run filament --demo --at 88 --still out/88s.png   # the picture 88 seconds in
 | `--mute` | No sound at all, not even the piece's. |
 | `--preheat LEVEL` | The level every bulb rests at, 0 to 1. Default 0: unplayed bulbs are out. 0.08 is a dull red point in each, which `p` turns on and off in the window. |
 | `--resonance` | Starts with resonance on (see `r` below). |
+| `--rain` | Starts with the rain on (see `w` below). |
 | `--seed N` | Which scatter of the bulbs over the floor. Default 7. |
 | `--fullscreen`, `--size WxH` | As they say. The window is 1280x720 unless `--size`. |
 | `--still PATH` | Renders to an image file instead of opening a window, with `--at` and `--size`. |
@@ -46,6 +47,7 @@ Keys in the window:
 | `p` | Turns the bulbs' resting glow off and on. |
 | `r` | Turns resonance on and off: a struck note also lights, dimly, the octaves and fifths that the pedal or a held key leaves free to sound. Off at the start. |
 | `d` | Turns the dust in the air near the brightest bulbs off and on. |
+| `w` | Turns the rain on and off: small rings all over the water, and streaks where a bulb lights the air. |
 | `f` | Fullscreen on and off. |
 | `Esc` | Quits. |
 

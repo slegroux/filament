@@ -27,8 +27,11 @@ FRAME = 16 / 9  # a narrower frame widens its view to keep the whole field acros
 EYE_HEIGHT = 3.2  # metres: the camera looks down on the field
 LOOK_AT = (0.0, 0.9, -2.5)  # aimed so the field fills the frame, with room above it for the halos
 DRIFT = (1.1, 97.0, 0.2, 61.0)  # the camera's slow sway: metres and seconds across, then up and down
-MOTES = 96  # the most motes of dust drawn
+MOTES = 144  # the most specks drawn: falling drops first, then dust
 MOTES_EACH = 3  # round each of the brightest bulbs
+DROP = 5e-3  # square metres: how much of its bulb's light a falling drop sends on
+DRIP = 0.05  # metres under a bulb's middle that its drop lets go
+GRAVITY = 9.81
 MOTE = 1e-4  # square metres: how much of its bulb's light a mote sends on
 RIPPLES = 24  # the most ripples the water carries at once
 RIPPLE_SPEED = 0.7  # metres a second a ripple's ring travels
@@ -51,6 +54,10 @@ class Look:
     swell: float = 0.018  # the slope of the water's own slow waves
     ripple: float = 0.22  # the slope of the ring a key struck as hard as can be sends over the water
     motes: float = 1.0  # how brightly the dust near a bulb catches its light (0: no dust)
+    drip: float = 1.0  # how brightly the drop that falls from a struck bulb catches its light
+    rain: float = (
+        0.0  # rain, 0 none to 1 heavy: small rings on the water, and streaks where a bulb lights the air
+    )
     night: float = 0.0015  # the night sky's light at the horizon
     bokeh: float = 0.22  # metres of blur at a whole focus distance off: near and far bulbs soften into discs
     bounce: float = 0.008  # how much of all the bulbs' light the room returns everywhere
@@ -110,6 +117,9 @@ class Scene:
         # No two bulbs are quite alike: each gives up to an eighth more or less light.
         self.gain = np.random.default_rng(11).uniform(0.875, 1.125, len(layout.x))
         self.focus = self.look.focus
+        # A drop lets go at the glass's edge, on a side of its own, so it falls clear of the stand.
+        side = np.random.default_rng(19).uniform(0.0, 2 * math.pi, len(layout.x))
+        self.drip_from = 0.045 * np.column_stack([np.cos(side), np.sin(side)])
         self.ring_width = np.random.default_rng(17).uniform(
             0.8, 1.25, len(layout.x)
         )  # no two bulbs' rings alike
@@ -164,23 +174,42 @@ class Scene:
             self.focus = target + (self.focus - target) * lag
         self.rendered = time
         room["focus"], room["bokeh"] = self.focus, look.bokeh
-        rings, steep = np.zeros((RIPPLES, 4)), np.zeros(RIPPLES)
-        for i, (place, strength, age) in enumerate(list(drops)[:RIPPLES]):
+        rings, steep, landed = np.zeros((RIPPLES, 4)), np.zeros(RIPPLES), 0
+        motes, caught, count = np.zeros((MOTES, 4)), np.zeros((MOTES, 3)), 0
+        for place, strength, age in list(drops)[:RIPPLES]:
+            x, y, z = self.places[place, :3]
+            height = y - DRIP  # a struck bulb lets a drop go from under its glass
+            fall = math.sqrt(2 * height / GRAVITY)  # seconds until it lands
+            if age < fall:
+                # Still in the air: three specks along the last sixtieth of a second of its fall, in its bulb's light.
+                for back in (0.0, 1 / 180, 1 / 90):
+                    fallen = 0.5 * GRAVITY * max(age - back, 0.0) ** 2
+                    motes[count, :3] = (
+                        x + self.drip_from[place, 0],
+                        height - fallen,
+                        z + self.drip_from[place, 1],
+                    )
+                    caught[count] = glow[place] * (look.drip * DROP / 3 / ((fallen + DRIP) ** 2 + 0.05))
+                    count += 1
+                continue
+            age -= fall  # the ring starts where and when the drop lands
             width = (RIPPLE_WIDTH[0] + RIPPLE_WIDTH[1] * age) * self.ring_width[place]
-            rings[i] = self.places[place, 0], self.places[place, 2], RIPPLE_SPEED * age, width
-            steep[i] = look.ripple * strength * math.exp(-age / RIPPLE_FADE)
-        room["drops"], room["steep"], room["dropped"] = rings, steep, min(len(drops), RIPPLES)
-        room["swell"], room["night"] = look.swell, look.night
-        motes, caught = np.zeros((MOTES, 4)), np.zeros((MOTES, 3))
-        top = order[: min(lit, MOTES // MOTES_EACH)] if look.motes > 0 else order[:0]
+            rings[landed] = x, z, RIPPLE_SPEED * age, width
+            steep[landed] = look.ripple * strength * math.exp(-age / RIPPLE_FADE)
+            landed += 1
+        room["drops"], room["steep"], room["dropped"] = rings, steep, landed
+        room["swell"], room["night"], room["rain"] = look.swell, look.night, look.rain
+        top = order[: min(lit, (MOTES - count) // MOTES_EACH)] if look.motes > 0 else order[:0]
         if top.size:
             off = self.mote_reach[top] * np.sin(time * self.mote_rate[top] + self.mote_phase[top])
             at = self.places[top, None, :3] + off
             at[..., 1] = np.maximum(at[..., 1], 0.03)  # not under the water
             near = (off**2).sum(axis=2, keepdims=True) + 0.02
-            motes[: top.size * MOTES_EACH, :3] = at.reshape(-1, 3)
-            caught[: top.size * MOTES_EACH] = (glow[top, None, :] * (look.motes * MOTE / near)).reshape(-1, 3)
-        room["motes"], room["mote_light"], room["moted"] = motes, caught, top.size * MOTES_EACH
+            dusty = slice(count, count + top.size * MOTES_EACH)
+            motes[dusty, :3] = at.reshape(-1, 3)
+            caught[dusty] = (glow[top, None, :] * (look.motes * MOTE / near)).reshape(-1, 3)
+            count = dusty.stop
+        room["motes"], room["mote_light"], room["moted"] = motes, caught, count
         with self.frame:
             kiln.clear(0, 0, 0, 255)
             with room:

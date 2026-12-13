@@ -34,8 +34,9 @@ uniform float clock;           // seconds: the mist drifts and the water moves
 uniform vec4 drops[24];        // a ripple: x and z of the bulb that was struck, its ring's radius now and its width
 uniform float steep[24];       // and how steep the ring is now
 uniform int dropped;           // how many ripples are still spreading: the first `dropped` of the list
-uniform vec4 motes[96];        // dust: x, y, z of each mote near the brightest bulbs; w is unused
-uniform vec3 mote_light[96];   // the light each one catches from its bulb
+uniform vec4 motes[144];       // specks in the air: x, y, z of each falling drop and each mote of dust; w is unused
+uniform vec3 mote_light[144];  // the light each one catches from its bulb
+uniform float rain;            // 0 none to 1 heavy
 uniform int moted;             // how many there are
 uniform float swell;           // the slope of the water's own slow waves
 uniform float night;           // the night sky's light at the horizon
@@ -86,7 +87,42 @@ const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);   // a turn of 37 degrees
 // the view: all of it at four pixels to the wave, none where it could only flicker.
 float fade(float size, float grain) { return clamp(0.25 * size * grain, 0.0, 1.0); }
 
-// The water's slope at `p`: its own slow waves, and the ring spreading from each struck bulb.
+// Rain on the water: in every square of a grid `size` metres wide a drop lands now and then, at a
+// new place each time, and its small ring spreads and dies inside the square.
+vec2 shower(vec2 p, float size, float seed, float grain) {
+    vec2 cell = floor(p / size);
+    float h = fract(sin(dot(cell + seed, vec2(127.1, 311.7))) * 43758.5453);
+    float every = mix(1.6, 4.0, h) / rain;                              // seconds between this square's drops
+    float count = clock / every + 7.0 * h;
+    float age = fract(count) * every;
+    if (age > 1.0) return vec2(0.0);
+    float n = floor(count);
+    vec2 where = fract(sin(vec2(dot(cell + n, vec2(269.5, 183.3)), dot(cell - n, vec2(113.5, 271.9)))) * 43758.5453);
+    vec2 d = p - (cell + 0.35 + 0.3 * where) * size;
+    float r = length(d) + 1e-4;
+    float x = (r - 0.2 * age) / 0.06;
+    if (abs(x) > 2.2) return vec2(0.0);
+    return d / r * (0.14 * (1.0 - age) * (1.0 - age) * fade(0.12, grain) * exp(-x * x) * sin(PI * x));
+}
+
+// Rain in the air, as it shows where a bulb lights it: thin streaks falling past, the nearer the longer.
+float streaks(vec2 s) {
+    float sum = 0.0;
+    for (int k = 0; k < 3; k++) {
+        float fk = float(k);
+        float columns = 90.0 + 70.0 * fk;
+        float col = floor(s.x * columns);
+        float h = fract(sin(col * 127.1 + fk * 311.7) * 43758.5453);
+        float along = s.y * (1.5 + 2.0 * fk) - clock * (2.6 - 0.6 * fk) * (0.8 + 0.4 * h) + 17.0 * h;
+        float v = fract(along);
+        float falling = step(1.0 - 0.5 * rain, fract(sin(col * 269.5 + floor(along) * 183.3 + fk) * 43758.5453));
+        float thin = 1.0 - smoothstep(0.0, 0.12, abs(fract(s.x * columns) - 0.35 - 0.3 * h));
+        sum += falling * thin * smoothstep(0.0, 0.02, v) * (1.0 - smoothstep(0.02, 0.1, v)) * (1.0 - 0.25 * fk);
+    }
+    return sum;
+}
+
+// The water's slope at `p`: its own slow waves, the ring spreading from each struck bulb, and the rain's.
 vec2 slope(vec2 p, float grain) {
     // Three sizes of wave, each turned, drifting and welling its own way, so nothing lines up or repeats.
     vec2 s = swell * (1.3 * fade(0.9, grain) * lean(p * 1.1 + clock * vec2(0.24, 0.14), 0.8 * clock)
@@ -104,6 +140,8 @@ vec2 slope(vec2 p, float grain) {
         float x = (r - drops[i].z) / drops[i].w;
         s += d / r * (steep[i] * fade(2.0 * drops[i].w, grain) * exp(-x * x) * sin(PI * x) / sqrt(1.0 + r));
     }
+    // Two grids of squares, one turned, so the rain's rings show no grid.
+    if (rain > 0.0) s += shower(p, 1.0, 0.0, grain) + shower(TURN * p, 1.4, 31.0, grain) * TURN;
     return s;
 }
 
@@ -254,6 +292,8 @@ vec4 shade(Material m) {
     float wisp = 0.62 + 0.76 * (0.65 * cloud(q) + 0.35 * cloud(2.7 * q + 5.0));
 
     vec3 unused;
-    colour += gather(eye, rd, t, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused) + embers(eye, rd, t) + dust(eye, rd, t, pixel);
+    vec3 air = gather(eye, rd, t, 1.0, 0.0, 1.0, wisp, vec3(0.0), unused);
+    if (rain > 0.0) air += min(air, vec3(0.6)) * (1.2 * streaks(s));      // rain shows only in lit air
+    colour += air + embers(eye, rd, t) + dust(eye, rd, t, pixel);
     return vec4(colour, 1.0);
 }
